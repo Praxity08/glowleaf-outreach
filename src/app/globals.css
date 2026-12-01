@@ -1665,3 +1665,55 @@ input.mono-in { font-family: var(--mono); font-size: 14px; }
   .convo-scroll { overflow: visible; margin-right: 0; padding-right: 0; }
   .campaign-pick { flex: 1 1 100%; }
 }
+
+/* ---------- Voice guide: fits the screen; editor and preview scroll on their own ---------- */
+.voice-split {
+  flex-wrap: nowrap;
+  align-items: stretch;
+  height: calc(100dvh - 230px);
+  min-height: 560px;
+}
+.voice-split > .glass { min-height: 0; overflow: hidden; flex: 1 1 0; padding: clamp(16px, 2.2vw, 24px); gap: 12px; }
+.voice-edit-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0 -8px;
+  padding: 2px 8px 8px;
+}
+.voice-actions { flex: none; padding-top: 12px; border-top: 1px solid var(--line); }
+.voice-foot { flex: none; font-size: 12px; margin: 0; }
+.voice-preview .voice-top { flex: none; }
+.voice-preview .preview-bar { flex: none; }
+.sample-tabs { flex: none; display: flex; gap: 6px; flex-wrap: wrap; }
+.sample-tabs button {
+  border: none;
+  cursor: pointer;
+  padding: 6px 11px 6px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(23, 33, 27, 0.06);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sample-tabs button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.sample-tabs button.bad::before { background: var(--bad); }
+.sample-tabs button[aria-selected="true"] { background: var(--ink); color: var(--cream); }
+.sample-tabs button[aria-selected="true"]::before { background: var(--lime); }
+.sample-tabs button.bad[aria-selected="true"]::before { background: #ff8f6b; }
+.sample-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -8px; padding: 0 8px; }
+.sample-scroll .sample { animation: glRise 0.35s var(--ease) backwards; }
+.sample-nav { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--moss); }
+
+@media (max-width: 860px) {
+  .voice-split { flex-wrap: wrap; height: auto; min-height: 0; }
+  .voice-split > .glass { flex: 1 1 100%; overflow: visible; }
+  .voice-edit-scroll, .sample-scroll { overflow: visible; margin: 0; padding: 0; }
+}

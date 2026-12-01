@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { delay } from "@/lib/ui";
 import type { VoiceGuide } from "@/lib/voice";
 
 type Sample = { kind: string; label: string; subject: string; body: string; voice: { source: "ai" | "template"; issues: string[]; note?: string } };
@@ -45,6 +44,7 @@ export default function VoicePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const preview = useCallback(async (f: Form, ai: boolean) => {
@@ -118,11 +118,11 @@ export default function VoicePage() {
   const offVoice = samples?.filter((s) => s.voice.issues.length).length ?? 0;
 
   return (
-    <main className="page">
+    <main className="page voice-page">
       <header className="page-head">
         <div>
           <h1 className="h-page">Voice guide</h1>
-          <p className="lede">How every email sounds. Edit on the left, watch the {samples?.length ?? 8} sample emails update on the right. Fees, deliverables and deadlines always come from the roster and are never reworded.</p>
+          <p className="lede">How every email sounds. Edit on the left and the sample emails update on the right. Fees, deliverables and deadlines always come from the roster and are never reworded.</p>
         </div>
       </header>
 
@@ -135,8 +135,9 @@ export default function VoicePage() {
       ) : !form ? (
         <div className="empty">Loading the voice guide…</div>
       ) : (
-        <div className="cols top">
-          <section className="glass" aria-label="Voice editor">
+        <div className="split voice-split">
+          <section className="glass voice-edit" aria-label="Voice editor">
+            <div className="voice-edit-scroll">
             <label className="field">
               Persona
               <textarea rows={3} value={form.persona} onChange={(e) => update("persona", e.target.value)} />
@@ -200,7 +201,8 @@ export default function VoicePage() {
                 </span>
               </span>
             </button>
-            <div className="actions">
+            </div>
+            <div className="actions voice-actions">
               <button className="btn" onClick={() => save(false)} disabled={!!busy || !dirty}>
                 {busy === "save" ? "Saving…" : "Save"}
               </button>
@@ -211,13 +213,11 @@ export default function VoicePage() {
               {!dirty && msg && <span className={`flag ${msg.kind}`}>{msg.text}</span>}
               {dirty && msg?.kind === "bad" && <span className="flag bad">{msg.text}</span>}
             </div>
-            <p className="muted" style={{ fontSize: 13 }}>
-              Each campaign keeps the voice it started with, so editing the guide never changes a conversation already in progress.
-            </p>
+            <p className="muted voice-foot">Each campaign keeps the voice it started with, so editing the guide never changes a conversation already in progress.</p>
           </section>
 
-          <section aria-label="Preview" className="stack" style={{ gap: 12 }}>
-            {samples && <div className={`voice-top ${offVoice ? "bad" : "good"}`}>{offVoice ? `${offVoice} email${offVoice > 1 ? "s break" : " breaks"} the guide` : "All emails pass the voice check"}</div>}
+          <section aria-label="Preview" className="glass voice-preview">
+            {samples && <div className={`voice-top ${offVoice ? "bad" : "good"}`}>{offVoice ? `${offVoice} of ${samples.length} emails break the guide` : `All ${samples.length} emails pass the voice check`}</div>}
             <div className="preview-bar">
               <span>Sample creator: Riya Kapoor · standard ₹10,000 / max ₹14,000</span>
               {aiConfigured && (
@@ -236,27 +236,53 @@ export default function VoicePage() {
             {!samples ? (
               <div className="empty">Rendering samples…</div>
             ) : (
-              samples.map((s, i) => (
-                <article key={s.kind} className={`sample ${s.voice.issues.length ? "bad" : ""}`} style={delay(i)}>
-                  <div className="sample-head">
-                    <span className="sample-title">{s.label}</span>
-                    <span className="tags">
-                      <span className={`tag ${s.voice.issues.length ? "off" : "on"}`}>{s.voice.issues.length ? "off-voice" : "on-voice"}</span>
-                      <span className="tag">{s.voice.source === "ai" ? "AI-personalised" : "template"}</span>
-                    </span>
-                  </div>
-                  <div className="mail-subj">{s.subject}</div>
-                  <p className="mail-body">{s.body}</p>
-                  {s.voice.issues.length > 0 && (
-                    <ul className="issues">
-                      {s.voice.issues.map((x, j) => (
-                        <li key={j}>{x}</li>
+              (() => {
+                const s = samples.find((x) => x.kind === active) ?? samples.find((x) => x.voice.issues.length) ?? samples[0];
+                const at = samples.indexOf(s);
+                return (
+                  <>
+                    <div role="tablist" aria-label="Sample emails" className="sample-tabs">
+                      {samples.map((x) => (
+                        <button key={x.kind} role="tab" aria-selected={x.kind === s.kind} className={x.voice.issues.length ? "bad" : "good"} onClick={() => setActive(x.kind)}>
+                          {x.label}
+                        </button>
                       ))}
-                    </ul>
-                  )}
-                  {s.voice.note && <p className="note">{s.voice.note}</p>}
-                </article>
-              ))
+                    </div>
+                    <div className="sample-scroll">
+                      <article key={s.kind} className={`sample ${s.voice.issues.length ? "bad" : ""}`}>
+                        <div className="sample-head">
+                          <span className="sample-title">{s.label}</span>
+                          <span className="tags">
+                            <span className={`tag ${s.voice.issues.length ? "off" : "on"}`}>{s.voice.issues.length ? "off-voice" : "on-voice"}</span>
+                            <span className="tag">{s.voice.source === "ai" ? "AI-personalised" : "template"}</span>
+                          </span>
+                        </div>
+                        <div className="mail-subj">{s.subject}</div>
+                        <p className="mail-body">{s.body}</p>
+                        {s.voice.issues.length > 0 && (
+                          <ul className="issues">
+                            {s.voice.issues.map((x, j) => (
+                              <li key={j}>{x}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {s.voice.note && <p className="note">{s.voice.note}</p>}
+                      </article>
+                    </div>
+                    <div className="sample-nav">
+                      <button className="btn ghost small" disabled={at <= 0} onClick={() => setActive(samples[at - 1].kind)}>
+                        ← Previous
+                      </button>
+                      <span>
+                        {at + 1} of {samples.length}
+                      </span>
+                      <button className="btn ghost small" disabled={at >= samples.length - 1} onClick={() => setActive(samples[at + 1].kind)}>
+                        Next →
+                      </button>
+                    </div>
+                  </>
+                );
+              })()
             )}
           </section>
         </div>

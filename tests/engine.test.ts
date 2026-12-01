@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import { classifyWithRules, stripQuoted } from "../src/lib/classify";
+import { applyReply, applyTimers, buildInvitations, maybeSummary } from "../src/lib/engine";
+import { STANDARD_TIMING } from "../src/lib/config";
+import { extractAmounts } from "../src/lib/money";
+import { parseRoster } from "../src/lib/roster";
+import type { Campaign, Classification } from "../src/lib/types";
+import { CREATORS, INVITES, workbook } from "./helpers";
+
+function campaign(): Campaign {
+  const r = parseRoster(workbook({ Creators: CREATORS, Invitations: INVITES }));
+  const now = Date.now();
+  return {
+    id: "t",
+    createdAt: now,
+    fileName: "t.xlsx",
+    title: "t",
+    status: "ACTIVE",
+    speed: "standard",
+    scripted: false,
+    emailMode: "sandbox",
+    clockOffsetMs: 0,
+    timing: STANDARD_TIMING,
+    managerEmails: ["manager@example.com"],
+    invitations: buildInvitations(r.creators, r.invitations, now),
+    emails: [],
+    issues: [],
+    log: [],
+    summarySentAt: null,
+    summaryText: null,
+    completedAt: null,
+    version: 0,
+  };
+}
+const cls = (p: Partial<Classification>): Classification => ({ intent: "unclear", fee: null, extraRequests: [], summary: "", source: "rules", ...p });
+
+describe("fee rules", () => {
+  it("confirms a yes at the standard fee", () => {
+    const c = campaign();
+    const inv = c.invitations[0];
+    const out = applyReply(c, inv, "yes", cls({ intent: "accept" }));
+    expect(inv).toMatchObject({ status: "CONFIRMED", agreedFee: 10000 });
+    expect(out.map((o) => o.kind)).toEqual(["confirm"]);
+    expect(out[0].draft.subject.startsWith("[INV-001]")).toBe(true);
+  });
+
+  it("agrees to an ask between standard and max", () => {
+    const c = campaign();
+    const inv = c.invitations[0];
+    applyReply(c, inv, "13k", cls({ intent: "propose_fee", fee: 13000 }));
+    expect(inv).toMatchObject({ status: "CONFIRMED", agreedFee: 13000 });
+  });
+
+  it("agrees to an ask exactly at max", () => {
+    const c = campaign();
+    applyReply(c, c.invitations[0], "14000", cls({ intent: "propose_fee", fee: 14000 }));
+    expect(c.invitations[0]).toMatchObject({ status: "CONFIRMED", agreedFee: 14000 });
+  });
+
+  it("counters once at max, then confirms a yes at max", () => {
+    const c = campaign();
+    const inv = c.invitations[0];
+    const out = applyReply(c, inv, "20k", cls({ intent: "propose_fee", fee: 20000 }));
+    expect(out.map((o) => o.kind)).toEqual(["counter"]);
+    expect(out[0].draft.body).toContain("₹14,000");
+    expect(inv).toMatchObject({ status: "AWAITING_REPLY", currentOffer: 14000, counterSent: true });
+    applyReply(c, inv, "ok fine", cls({ intent: "accept" }));
+    expect(inv).toMatchObject({ status: "CONFIRMED", agreedFee: 14000 });
+  });
+
+  it("never goes beyond max: a second high ask is a polite no", () => {
+    const c = campaign();
+    const inv = c.invitations[0];
+    applyReply(c, inv, "20k", cls({ intent: "propose_fee", fee: 20000 }));
+    const out = applyReply(c, inv, "I have 500k followers, 16k minimum", cls({ intent: "propose_fee", fee: 16000 }));
+    expect(inv).toMatchObject({ status: "DECLINED", agreedFee: null });
+    expect(out.map((o) => o.kind)).toEqual(["decline"]);
+  });
+
+  it("escalates exclusivity / usage rights without agreeing or refusing", () => {
+    const c = campaign();
+    const inv = c.invitations[1];
+    const out = applyReply(c, inv, "Yes if I get usage rights", cls({ intent: "accept", extraRequests: ["Rights to reuse content in ads"] }));
+    expect(inv.status).toBe("ESCALATED");
+    expect(inv.agreedFee).toBeNull();
+    const esc = out.find((o) => o.kind === "escalation")!;
+    expect(esc.draft.subject).toBe("ESCALATION [INV-002]");
+    expect(esc.draft.to).toEqual(["manager@example.com"]);
+  });
+
+  it("asks once for clarification, then treats unclear as no", () => {
+    const c = campaign();
+    const inv = c.invitations[2];
+    expect(applyReply(c, inv, "hmm", cls({})).map((o) => o.kind)).toEqual(["clarify"]);
+    expect(inv.status).toBe("AWAITING_REPLY");
+    applyReply(c, inv, "hmm again", cls({}));
+    expect(inv.status).toBe("DECLINED");
+  });
+
+  it("never emails a creator again after an opt-out", () => {
+    const c = campaign();
+    const inv = c.invitations[3];
+    expect(applyReply(c, inv, "stop emailing me", cls({ intent: "unsubscribe" }))).toEqual([]);
+    expect(inv).toMatchObject({ status: "DECLINED", optedOut: true });
+    expect(applyReply(c, inv, "actually yes", cls({ intent: "accept" }))).toEqual([]);
+    c.clockOffsetMs = 10 * 3600_000;
+    expect(applyTimers(c).filter((o) => o.inviteId === "INV-004")).toEqual([]);
+  });
+});
+
+describe("timers and summary", () => {
+  it("sends one reminder, then NO_RESPONSE, then a summary in the brief's format", () => {
+    const c = campaign();
+    applyReply(c, c.invitations[0], "", cls({ intent: "propose_fee", fee: 12000 }));
+    applyReply(c, c.invitations[1], "", cls({ intent: "decline" }));
+    applyReply(c, c.invitations[3], "", cls({ intent: "accept", extraRequests: ["Exclusivity"] }));
+
+    c.clockOffsetMs = STANDARD_TIMING.reminderAfterMs + 1;
+    expect(applyTimers(c).map((o) => `${o.kind}:${o.inviteId}`)).toEqual(["reminder:INV-003"]);
+    expect(applyTimers(c)).toEqual([]); // only one reminder
+    expect(maybeSummary(c)).toEqual([]);
+
+    c.clockOffsetMs += STANDARD_TIMING.noResponseAfterMs + 1;
+    applyTimers(c);
+    expect(c.invitations[2].status).toBe("NO_RESPONSE");
+    const [s] = maybeSummary(c);
+    expect(s.draft.subject).toBe("Creator outreach summary");
+    expect(s.draft.body).toBe(["INV-001 | CONFIRMED | 12000", "INV-002 | DECLINED | -", "INV-003 | NO_RESPONSE | -", "INV-004 | ESCALATED | -"].join("\n"));
+    expect(maybeSummary(c)).toEqual([]); // exactly once
+  });
+
+  it("closes everything by the two-hour cut-off", () => {
+    const c = campaign();
+    c.clockOffsetMs = STANDARD_TIMING.hardStopMs + 1;
+    applyTimers(c);
+    expect(c.invitations.every((i) => i.status === "NO_RESPONSE")).toBe(true);
+    expect(STANDARD_TIMING.hardStopMs).toBeLessThan(2 * 3600_000);
+  });
+});
+
+describe("rule-based reply reader", () => {
+  const ctx = { creatorName: "Riya", deliverables: "1 Reel and 2 Stories", campaign: "x", product: "", deadline: "", currentOffer: 10000, stage: "OFFER" as const };
+  const read = (t: string) => classifyWithRules(t, ctx);
+
+  it.each([
+    ["Yes, happy to do it!", "accept", null],
+    ["Sounds good, count me in", "accept", null],
+    ["I'd do it for 15k", "propose_fee", 15000],
+    ["My rate is ₹18,000 for this.", "propose_fee", 18000],
+    ["I have 200k followers so I charge 20,000", "propose_fee", 20000],
+    ["Not interested, thanks", "decline", null],
+    ["Please stop emailing me", "unsubscribe", null],
+    ["Hmm, maybe. Let me think about it", "unclear", null],
+    ["What's the deadline again?", "unclear", null],
+  ])("%s -> %s", (t, intent, fee) => {
+    const r = read(t);
+    expect(r.intent).toBe(intent);
+    expect(r.fee).toBe(fee);
+  });
+
+  it("spots exclusivity and ad-usage asks unless the brief covers them", () => {
+    expect(read("Yes, but I'd want exclusivity").extraRequests).toEqual(["Exclusivity"]);
+    expect(read("Sure! Can you run my reel as paid ads?").extraRequests).toEqual(["Rights to reuse content in ads"]);
+    expect(classifyWithRules("Do you want usage rights?", { ...ctx, deliverables: "1 Reel incl. 30-day usage rights" }).extraRequests).toEqual([]);
+  });
+
+  it("ignores dates, follower counts and quoted text", () => {
+    expect(extractAmounts("Deadline 2027-12-15, I have 300k followers and 2 reels")).toEqual([]);
+    expect(stripQuoted("Yes!\n\nOn Mon, 1 Dec 2026 at 10:00 Glowleaf wrote:\n> Fee: 10000")).toBe("Yes!");
+  });
+});

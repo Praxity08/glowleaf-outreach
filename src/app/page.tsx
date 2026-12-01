@@ -1,0 +1,340 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useToast } from "@/components/Toast";
+import { delay, shortDate, STATUS_LABEL } from "@/lib/ui";
+
+type Issue = { level: "error" | "warning"; sheet?: string; row?: number; message: string };
+type ListItem = {
+  id: string;
+  title: string;
+  fileName: string;
+  status: "ACTIVE" | "COMPLETE" | "REJECTED";
+  createdAt: number;
+  speed: string;
+  scripted: boolean;
+  counts: Record<string, number>;
+  invitationCount: number;
+};
+type Rejection = { issues: Issue[]; managerNotified: string[]; campaignId: string };
+
+const RULES: React.ReactNode[] = [
+  "The file is checked first. If anything is wrong, the manager is told and no creator is emailed.",
+  "Every creator gets a personal offer at their standard fee.",
+  "Ask within the max fee? Agreed on the spot. Above it? One counter at the max, never more, then a polite no.",
+  <>
+    Anything off-brief (exclusivity, ad usage) goes to the manager as <code>ESCALATION [INV-xxx]</code>.
+  </>,
+  "Unclear reply? One clarifying question. No reply? One reminder, then it's closed as no response.",
+  <>
+    One <code>Creator outreach summary</code> email once every creator is accounted for (within 2 hours).
+  </>,
+];
+
+function outcome(c: ListItem) {
+  if (c.status === "REJECTED") return "Nothing sent · problems in the file";
+  const parts = (["CONFIRMED", "DECLINED", "NO_RESPONSE", "ESCALATED", "AWAITING_REPLY"] as const)
+    .filter((s) => c.counts[s])
+    .map((s) => `${c.counts[s]} ${s === "AWAITING_REPLY" ? "waiting" : s === "NO_RESPONSE" ? "no response" : s.toLowerCase()}`);
+  return parts.join(" · ") || `${c.invitationCount} invitations`;
+}
+
+export default function Home() {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [fast, setFast] = useState(false);
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<Rejection | null>(null);
+  const [list, setList] = useState<ListItem[] | null>(null);
+  const [listError, setListError] = useState(false);
+  const [toast, flash] = useToast();
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/campaigns", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok) {
+        setList(json.campaigns);
+        setListError(false);
+      } else setListError(true);
+    } catch {
+      setListError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  function pick(f: File | undefined | null) {
+    setError(null);
+    setRejection(null);
+    if (f) setFile(f);
+  }
+
+  async function tryBroken() {
+    try {
+      const res = await fetch("/api/template?kind=broken");
+      const blob = await res.blob();
+      pick(new File([blob], "Glowleaf_Broken_Roster.xlsx", { type: blob.type }));
+      flash("Loaded a roster with 3 mistakes. Upload it to see the rejection.");
+    } catch {
+      setError("Couldn't load the broken example. Please try again.");
+    }
+  }
+
+  async function upload() {
+    if (!file || busy) return;
+    setBusy(true);
+    setError(null);
+    setRejection(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("speed", fast ? "fast" : "standard");
+      const res = await fetch("/api/campaigns", { method: "POST", body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 201 && json.campaignId) {
+        router.push(`/campaigns/${json.campaignId}`);
+        return;
+      }
+      if (res.status === 422 && json.issues) {
+        setRejection({ issues: json.issues, managerNotified: json.managerNotified ?? [], campaignId: json.campaignId });
+        load();
+      } else {
+        setError(json.error ?? `Upload failed (HTTP ${res.status}). Please try again.`);
+      }
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const errors = rejection?.issues.filter((i) => i.level === "error") ?? [];
+  const warnings = rejection?.issues.filter((i) => i.level === "warning") ?? [];
+
+  return (
+    <main className="page" style={{ gap: 28 }}>
+      <header className="hero">
+        <span className="sticker">Glow, unfiltered. ✦</span>
+        <h1>
+          Lock creator collabs in <span className="hl">hours</span>, not days.
+        </h1>
+        <p>
+          Drop in your creator roster. We email everyone, negotiate inside your limits, flag anything off-brief, and report back once when every creator is accounted for.
+        </p>
+      </header>
+
+      <div className="cols rise" style={{ animationDelay: ".15s" }}>
+        <section className="glass lift" aria-labelledby="up-h" style={{ gap: 18 }}>
+          <div className="card-head">
+            <h2 id="up-h" className="h2">
+              Start a campaign
+            </h2>
+            <button className="linkbtn" onClick={tryBroken} type="button">
+              Try a broken file
+            </button>
+          </div>
+
+          <div
+            className={`drop ${over ? "over" : file ? "has" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Choose or drop an .xlsx roster"
+            onClick={() => inputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setOver(false);
+              pick(e.dataTransfer.files?.[0]);
+            }}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              onChange={(e) => {
+                pick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+              data-testid="file-input"
+            />
+            {!file ? (
+              <>
+                <div className="drop-icon">.xlsx</div>
+                <div className="drop-title">Drop your roster here</div>
+                <div className="drop-sub">or click to browse · Excel .xlsx with Creators and Invitations sheets</div>
+              </>
+            ) : (
+              <div className="file-card">
+                <div className="file-badge">XLSX</div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="file-name">{file.name}</div>
+                  <div className="drop-sub" style={{ fontSize: 13 }}>
+                    {(file.size / 1024).toFixed(1)} KB · ready to check
+                  </div>
+                </div>
+                <button
+                  className="file-x"
+                  aria-label="Remove file"
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setFile(null);
+                    setRejection(null);
+                    setError(null);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </div>
+
+          <label className="check">
+            <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} />
+            <span>
+              <span style={{ fontWeight: 600 }}>Fast demo timers</span>
+              <br />
+              <span className="muted">30-second timers instead of 30 minutes, and everything closes within 4 minutes. Good for testing.</span>
+            </span>
+          </label>
+
+          <button className={`btn big ${busy ? "busy" : ""}`} onClick={upload} disabled={!file || busy}>
+            {busy && <span className="spinner gl-anim" aria-hidden="true" />}
+            {busy ? "Checking file and sending invites…" : "Upload and start outreach"}
+          </button>
+
+          {error && (
+            <div className="alert bad" role="alert">
+              <div className="alert-title">
+                <span className="alert-bang">!</span>
+                {error}
+              </div>
+            </div>
+          )}
+
+          {rejection && (
+            <>
+              <div className="alert bad" role="alert" data-testid="file-rejected">
+                <div className="alert-title">
+                  <span className="alert-bang">!</span>The file was rejected. Nothing was sent to creators.
+                </div>
+                <ul>
+                  {errors.map((e, i) => (
+                    <li key={i}>{e.message}</li>
+                  ))}
+                </ul>
+                <div className="alert-note">
+                  {rejection.managerNotified.length
+                    ? `We emailed the manager (${rejection.managerNotified.join(", ")}) with this list.`
+                    : "No valid manager email was found in the file, so these problems are only shown here."}{" "}
+                  <Link href={`/campaigns/${rejection.campaignId}`} style={{ color: "inherit" }}>
+                    See details
+                  </Link>
+                </div>
+              </div>
+              {warnings.length > 0 && (
+                <div className="alert warn" style={{ animationDelay: ".12s" }}>
+                  <div className="alert-title">
+                    {warnings.length} warning{warnings.length > 1 ? "s" : ""} (didn&apos;t stop the run)
+                  </div>
+                  <ul>
+                    {warnings.map((w, i) => (
+                      <li key={i}>{w.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="dark-card" aria-labelledby="how-h">
+          <h2 id="how-h" className="h2">
+            How it works
+          </h2>
+          <ol className="rules">
+            {RULES.map((r, i) => (
+              <li key={i}>
+                <span>{i + 1}</span>
+                <span>{r}</span>
+              </li>
+            ))}
+          </ol>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 6 }}>
+            <a className="btn lime small" href="/api/template">
+              Download template
+            </a>
+            <a className="btn ghost-dark small" href="/api/template?kind=sample">
+              Download sample with replies
+            </a>
+          </div>
+          <p className="dark-note">The sample has an optional Replies sheet, so the whole negotiation plays out as an instant simulation.</p>
+        </section>
+      </div>
+
+      <section className="glass rise" aria-labelledby="runs-h" style={{ animationDelay: ".25s", gap: 14 }}>
+        <h2 id="runs-h" className="h2">
+          Recent runs
+        </h2>
+        {list === null && !listError ? (
+          <div className="empty" style={{ padding: 24 }}>
+            Loading runs…
+          </div>
+        ) : listError && !list ? (
+          <div className="alert bad">
+            <div className="alert-title">Couldn&apos;t load recent runs.</div>
+            <button className="linkbtn" style={{ color: "inherit" }} onClick={load}>
+              Try again
+            </button>
+          </div>
+        ) : !list || list.length === 0 ? (
+          <div className="empty">
+            <div className="spark" aria-hidden="true">
+              ✦
+            </div>
+            <div className="t">No runs yet. Your first one&apos;s a file away.</div>
+            <div>Upload a roster above, or grab the sample with replies to see a full run.</div>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            {list.map((c, i) => (
+              <Link key={c.id} href={`/campaigns/${c.id}`} className="run-row" style={delay(i)}>
+                <div className="run-main">
+                  <div className="run-name">
+                    {c.title}
+                    {c.scripted && <span className="tag sim">simulation</span>}
+                  </div>
+                  <div className="run-meta">
+                    {c.fileName} · {shortDate(c.createdAt)}
+                  </div>
+                </div>
+                <div className="run-outcome">{outcome(c)}</div>
+                <span className={`pill md ${c.status}`}>{STATUS_LABEL[c.status]}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+      {toast}
+    </main>
+  );
+}

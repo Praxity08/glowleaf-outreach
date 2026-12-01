@@ -24,14 +24,14 @@ export default function BrandPage() {
       </section>
 
       <div className="cols c360">
-        <section className="glass" style={{ padding: 28, gap: 10 }}>
+        <section className="glass" style={{ gap: 10 }}>
           <h2 className="h2">Who we&apos;re for</h2>
           <p style={{ fontSize: 16, lineHeight: 1.6 }}>{IDENTITY.audience}</p>
           <p className="muted" style={{ fontSize: 15, lineHeight: 1.55 }}>
             {IDENTITY.why}
           </p>
         </section>
-        <section className="glass logo-row" style={{ padding: 28 }}>
+        <section className="glass logo-row">
           <div className="logo-tile">
             <LogoMark size={80} label="Glowleaf logo" />
           </div>
@@ -66,7 +66,7 @@ export default function BrandPage() {
         </div>
       </section>
 
-      <section className="glass" style={{ padding: "clamp(20px,3vw,28px)" }}>
+      <section className="glass">
         <h2 className="h2 lg">Palette</h2>
         <p className="muted">Every text pairing meets WCAG AA (4.5:1 or better). Peach Fizz is decoration only.</p>
         <div className="swatch-grid">
@@ -108,7 +108,7 @@ export default function BrandPage() {
       </section>
 
       <div className="cols c380">
-        <section className="glass" style={{ padding: 28, gap: 14 }}>
+        <section className="glass" style={{ gap: 14 }}>
           <h2 className="h2 lg">Type</h2>
           <div>
             <div className="spec-label">{TYPE.display.family} · headlines, numbers</div>

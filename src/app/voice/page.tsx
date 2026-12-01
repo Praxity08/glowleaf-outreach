@@ -135,8 +135,8 @@ export default function VoicePage() {
       ) : !form ? (
         <div className="empty">Loading the voice guide…</div>
       ) : (
-        <div className="cols">
-          <section className="glass" aria-label="Voice editor" style={{ padding: "clamp(18px,3vw,28px)" }}>
+        <div className="cols top">
+          <section className="glass" aria-label="Voice editor">
             <label className="field">
               Persona
               <textarea rows={3} value={form.persona} onChange={(e) => update("persona", e.target.value)} />

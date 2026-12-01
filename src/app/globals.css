@@ -1105,6 +1105,46 @@ input[type="search"] {
   padding: 11px 14px;
   font-size: 14px;
 }
+/* Manual entry (type creators in instead of uploading Excel) */
+.manual { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.manual legend { padding: 0; margin-bottom: 10px; }
+.manual input {
+  border-radius: 999px;
+  border: 1.5px solid var(--line-2);
+  padding: 11px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  background: #fff;
+  width: 100%;
+  min-width: 0;
+}
+.manual input:focus-visible { outline: 2px solid var(--leaf); outline-offset: 1px; border-color: var(--leaf); }
+.manual input::placeholder { color: #9aa39d; }
+.manual:disabled { opacity: 0.6; }
+.manual .field { font-size: 13px; }
+.manual-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.manual-head .hint { font-size: 12px; color: var(--moss); }
+.creator-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.creator-card {
+  border-radius: var(--r-block);
+  background: var(--cream);
+  border: 1px solid var(--line);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: glRise 0.35s var(--ease) backwards;
+}
+.creator-card-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
+.creator-card-head .mono { font-size: 12px; color: var(--moss); }
+.manual .fields2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.manual .fields3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 520px) {
+  .manual .fields2, .manual .fields3 { grid-template-columns: 1fr; }
+}
+
 .readas {
   font-family: var(--mono);
   font-size: 13px;

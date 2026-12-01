@@ -51,7 +51,7 @@ Header spelling, sheet names, and fee formats (`₹10,000`, `10k`) are matched f
 
 - **Simulate a reply:** open a campaign, click an invitation, then type the creator's reply or pick a quick example.
 - **Skip wait ⏩:** jumps to the next timer (reminder / no-response) instead of waiting.
-- **Fast demo timers:** a checkbox at upload that sets 30-second timers.
+- **Fast timers for testing:** a checkbox at upload. Simulations use 30-second timers; campaigns that send real email use 3-minute timers (done in about 12 minutes) so a person has time to reply.
 - **Try a broken file:** a link on the upload card that loads a roster with three mistakes, to show the rejection path (nothing is sent to creators).
 - **Conversations** (`/conversations`): every email sent to each creator and every reply received, grouped by campaign, with search and status filters. Each creator reply shows how it was read (e.g. `propose_fee (25000)`).
 

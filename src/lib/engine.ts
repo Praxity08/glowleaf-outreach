@@ -2,7 +2,7 @@
 // emails to send; runner.ts does the sending and saving.
 import * as E from "./emails";
 import { formatFeePlain } from "./money";
-import { STANDARD_TIMING, FAST_TIMING } from "./config";
+import { FAST_LIVE_TIMING, FAST_TIMING, STANDARD_TIMING } from "./config";
 import { DEFAULT_VOICE, sanitizeVoice } from "./voice";
 import type { Campaign, Classification, Creator, EmailKind, FinalStatus, Invitation, InvitationInput } from "./types";
 
@@ -54,8 +54,10 @@ export function buildInvitations(creators: Creator[], inputs: InvitationInput[],
   });
 }
 
-export function timingFor(speed: "standard" | "fast") {
-  return speed === "fast" ? FAST_TIMING : STANDARD_TIMING;
+/** Real email (not a simulation) gets human-sized fast timers; see FAST_LIVE_TIMING. */
+export function timingFor(speed: "standard" | "fast", realEmail = false) {
+  if (speed !== "fast") return STANDARD_TIMING;
+  return realEmail ? FAST_LIVE_TIMING : FAST_TIMING;
 }
 
 /** Initial offers: everyone gets the standard fee on file. */

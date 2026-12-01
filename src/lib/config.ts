@@ -20,6 +20,16 @@ export const FAST_TIMING: Timing = {
   hardStopMs: 4 * MIN,
 };
 
+/**
+ * Fast timers when real emails go out: a person has to find the email (sometimes in spam)
+ * and reply, which 30 seconds doesn't allow. Same rules, still done in about 12 minutes.
+ */
+export const FAST_LIVE_TIMING: Timing = {
+  reminderAfterMs: 3 * MIN,
+  noResponseAfterMs: 4 * MIN,
+  hardStopMs: 12 * MIN,
+};
+
 export const BRAND = "Glowleaf";
 export const SENDER_NAME = "Glowleaf Partnerships";
 

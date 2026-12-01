@@ -313,11 +313,12 @@ export default function Home() {
               onChange={(e) => setFast(e.target.checked)}
             />
             <span>
-              <span style={{ fontWeight: 600 }}>Fast demo timers</span>
+              <span style={{ fontWeight: 600 }}>Fast timers for testing</span>
               <br />
               <span className="muted">
-                30-second timers instead of 30 minutes, and everything closes
-                within 4 minutes. Good for testing.
+                Real emails: 3 minutes to reply instead of 30, all done in
+                about 12 minutes. Simulations (sample with replies): 30-second
+                timers.
               </span>
             </span>
           </label>

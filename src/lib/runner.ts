@@ -128,6 +128,8 @@ export async function createFromUpload(fileName: string, data: Buffer, speed: "s
   const now = Date.now();
   const managers = [...new Set(parsed.invitations.map((i) => i.managerEmail.trim()).filter((e) => EMAIL_RE.test(e)))];
   const titles = [...new Set(parsed.invitations.map((i) => i.campaign).filter(Boolean))];
+  const scripted = parsed.scriptedReplies.length > 0;
+  const mode = emailMode();
 
   const c: Campaign = {
     id: newId(),
@@ -136,10 +138,10 @@ export async function createFromUpload(fileName: string, data: Buffer, speed: "s
     title: titles.join(", ") || fileName,
     status: "ACTIVE",
     speed,
-    scripted: parsed.scriptedReplies.length > 0,
-    emailMode: emailMode(),
+    scripted,
+    emailMode: mode,
     clockOffsetMs: 0,
-    timing: timingFor(speed),
+    timing: timingFor(speed, mode === "gmail" && !scripted),
     managerEmails: managers,
     invitations: [],
     emails: [],

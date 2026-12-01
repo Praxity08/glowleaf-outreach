@@ -176,3 +176,13 @@ describe("rule-based reply reader", () => {
     expect(stripQuoted("Yes!\n\nOn Mon, 1 Dec 2026 at 10:00 Glowleaf wrote:\n> Fee: 10000")).toBe("Yes!");
   });
 });
+
+describe("fast timers", () => {
+  it("give a person minutes, not seconds, when real emails are sent", async () => {
+    const { timingFor } = await import("../src/lib/engine");
+    expect(timingFor("fast").reminderAfterMs).toBe(30_000);
+    expect(timingFor("fast", true).reminderAfterMs).toBe(3 * 60_000);
+    expect(timingFor("fast", true).hardStopMs).toBeLessThanOrEqual(15 * 60_000);
+    expect(timingFor("standard", true)).toEqual(timingFor("standard"));
+  });
+});

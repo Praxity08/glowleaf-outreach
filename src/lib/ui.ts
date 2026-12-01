@@ -64,6 +64,7 @@ export const initials = (name: string) =>
   name
     .trim()
     .split(/\s+/)
+    .filter((w) => /^\p{L}/u.test(w)) // "Leela · lol no" → "LL", not "L·"
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");

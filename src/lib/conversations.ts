@@ -8,6 +8,8 @@ export type ConversationGroup = {
   inviteId: string;
   status: InvitationStatus;
   agreedFee: number | null;
+  /** A simulated test run (roster with a Replies sheet): no real emails were sent. */
+  test: boolean;
   emails: EmailRecord[];
 };
 
@@ -20,6 +22,8 @@ export type Conversation = {
   received: number;
   lastAt: number | null;
   last: { direction: "in" | "out"; body: string } | null;
+  /** Every thread with this person came from a simulated test run. */
+  test: boolean;
   groups: ConversationGroup[];
 };
 
@@ -34,11 +38,12 @@ export function buildConversations(campaigns: Campaign[]): Conversation[] {
       const k = key(inv.creatorEmail);
       let p = people.get(k);
       if (!p) {
-        p = { key: k, name: inv.creatorName, email: inv.creatorEmail, status: inv.status, sent: 0, received: 0, lastAt: null, last: null, groups: [] };
+        p = { key: k, name: inv.creatorName, email: inv.creatorEmail, status: inv.status, sent: 0, received: 0, lastAt: null, last: null, test: true, groups: [] };
         people.set(k, p);
       }
       const emails = c.emails.filter((e) => e.inviteId === inv.inviteId).sort((a, b) => a.realAt - b.realAt);
-      p.groups.push({ campaignId: c.id, title: c.title, createdAt: c.createdAt, inviteId: inv.inviteId, status: inv.status, agreedFee: inv.agreedFee, emails });
+      p.groups.push({ campaignId: c.id, title: c.title, createdAt: c.createdAt, inviteId: inv.inviteId, status: inv.status, agreedFee: inv.agreedFee, test: c.scripted, emails });
+      if (!c.scripted) p.test = false;
       for (const e of emails) {
         if (e.direction === "in") p.received++;
         else if (e.kind !== "escalation") p.sent++;

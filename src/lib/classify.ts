@@ -51,6 +51,9 @@ const DECLINE =
 const ACCEPT =
   /\b(yes|yep|yeah|yup|sure|happy to|glad to|delighted|deal|agreed|i agree|accept(ed)?|confirm(ed)?|sounds (good|great|perfect)|works for me|that works|count me in|i'?m in|let'?s do (it|this)|ok(ay)?|absolutely|definitely|go ahead|i'?ll do it|lock (it|me) in|on board|perfect|great)\b/i;
 
+const FEE_ASK =
+  /\b(could|can|would|will) (you|we|u) (do|go|make it|meet|pay|stretch|bump|offer|manage|match|push|increase|raise|up)\b|\b(how|what) about\b|\b(would|could|will|does|can) .{0,30}\b(work|do|be (ok|okay|fine|possible|doable))\b|\b(my|our) (usual |standard |normal |current )?(rate|fee|price|charge|quote)\b|\bi (usually |normally )?(charge|quote|ask for|need|want)\b|\bdo it for\b|\bmeet (me|us) at\b|\bmake it\b|\bopen to\b/i;
+
 const HEDGE = /\b(not sure|maybe|perhaps|let me (think|check|get back)|might|depends|unsure|thinking about|need to check|will (let you know|revert|get back)|possibly)\b/i;
 
 /** Labels amounts the creator is asking for, ignoring numbers that are clearly about others' offers. */
@@ -79,7 +82,10 @@ export function classifyWithRules(raw: string, ctx: ReplyContext): Classificatio
   const base = { extraRequests: detectExtras(text, ctx.deliverables), source: "rules" as const };
   if (UNSUBSCRIBE.test(text)) return { ...base, intent: "unsubscribe", fee: null, summary: "Asked not to be emailed again." };
   const fee = askedFee(text);
-  if (fee !== null && !/\?\s*$/.test(text.trim()) && !HEDGE.test(text))
+  // A question that names an amount is still a fee proposal when it asks for that amount
+  // ("Could you do 18k?", "How about 15k?"). One that only checks a number stays unclear.
+  const isQuestion = /\?\s*$/.test(text.trim());
+  if (fee !== null && !HEDGE.test(text) && (!isQuestion || FEE_ASK.test(text)))
     return { ...base, intent: "propose_fee", fee, summary: `Named a fee of ${fee}.` };
   if (DECLINE.test(text)) return { ...base, intent: "decline", fee: null, summary: "Declined." };
   if (ACCEPT.test(text) && !HEDGE.test(text) && !/\?\s*$/.test(text.trim()))
@@ -132,7 +138,8 @@ REPLY>>>`;
 type RawLabel = { intent: string; fee: unknown; extra_requests: unknown; summary: unknown };
 
 async function callGemini(text: string, ctx: ReplyContext): Promise<Classification> {
-  const parsed = await geminiJSON<RawLabel>(prompt(text, ctx), SCHEMA);
+  // Thinking models often need more than the default 8s to label a reply.
+  const parsed = await geminiJSON<RawLabel>(prompt(text, ctx), SCHEMA, { timeoutMs: 12_000 });
   const intents = ["accept", "propose_fee", "decline", "unsubscribe", "unclear"];
   if (!intents.includes(parsed.intent)) throw new Error("bad intent");
   return {

@@ -24,6 +24,26 @@ function getTransport() {
 
 const localMessageId = () => `<${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}@glowleaf.local>`;
 
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * The same words as the plain-text body, as simple HTML. Real person-to-person mail is
+ * nearly always text + HTML, and bare text-only mail from a new sender scores worse with
+ * spam filters. No images, links, tracking or styling beyond a readable font.
+ */
+export function bodyToHtml(body: string): string {
+  const blocks = body.replace(/\r\n/g, "\n").trim().split(/\n{2,}/);
+  const html = blocks
+    .map((block) => {
+      const lines = block.split("\n");
+      if (lines.every((l) => /^\s*•\s/.test(l))) return `<ul style="margin:0 0 14px;padding-left:20px">${lines.map((l) => `<li>${esc(l.replace(/^\s*•\s*/, ""))}</li>`).join("")}</ul>`;
+      if (lines.some((l) => /^\s{2,}\S/.test(l) || /\S {3,}\S/.test(l))) return `<pre style="margin:0 0 14px;font:14px/1.5 Menlo,Consolas,monospace">${esc(block)}</pre>`;
+      return `<p style="margin:0 0 14px">${lines.map(esc).join("<br>")}</p>`;
+    })
+    .join("");
+  return `<div style="font:15px/1.55 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#17211b">${html}</div>`;
+}
+
 export async function sendEmail(opts: {
   to: string[];
   subject: string;
@@ -41,6 +61,7 @@ export async function sendEmail(opts: {
       to: opts.to,
       subject: opts.subject,
       text: opts.body,
+      html: bodyToHtml(opts.body),
       inReplyTo: opts.inReplyTo,
       references: opts.references?.length ? opts.references : undefined,
     });

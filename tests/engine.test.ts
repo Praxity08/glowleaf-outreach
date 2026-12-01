@@ -152,6 +152,13 @@ describe("rule-based reply reader", () => {
     ["Please stop emailing me", "unsubscribe", null],
     ["Hmm, maybe. Let me think about it", "unclear", null],
     ["What's the deadline again?", "unclear", null],
+    // Fee questions that ask for an amount are proposals, not unclear replies.
+    ["Thanks so much! For 1 Reel and 2 Stories my usual rate is ₹18,000 though. Could you do 18k?", "propose_fee", 18000],
+    ["How about 15k?", "propose_fee", 15000],
+    ["Can you make it ₹16,000?", "propose_fee", 16000],
+    ["Would 12k work for you?", "propose_fee", 12000],
+    ["Is that ₹10,000 per post or in total?", "unclear", null],
+    ["Maybe 15k? Let me think about it", "unclear", null],
   ])("%s -> %s", (t, intent, fee) => {
     const r = read(t);
     expect(r.intent).toBe(intent);

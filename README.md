@@ -74,7 +74,7 @@ With no environment variables set, emails go to an in-app **sandbox** (shown on 
 | `GEMINI_API_KEY` | Enables the Gemini reply reader (falls back to rules without it) |
 | `GEMINI_MODELS` | Optional, comma-separated model list to try in order |
 
-Reminders and no-response timers need a heartbeat. Point a free cron service (e.g. cron-job.org) at `GET /api/tick` every minute. The campaign page also triggers a check while it is open.
+Reminders, no-response timers and reading Gmail replies run on a heartbeat, `GET /api/tick`. A GitHub Actions schedule (`.github/workflows/tick.yml`) calls it every 5 minutes, `vercel.json` adds a once-a-day backup (the most the Vercel Hobby plan allows), and an open campaign page also checks while it is open. For minute-level timing, point a free service like cron-job.org at the same URL.
 
 ## Structure
 

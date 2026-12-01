@@ -1,0 +1,33 @@
+# Heartbeat for the live agent: reads creator replies from Gmail, answers them, sends
+# reminders, marks no-responses and sends the summary, even when nobody has the site open.
+# GitHub runs schedules every 5 minutes at best (often a few minutes late), which is well
+# inside the 30-minute reply timers. vercel.json adds a once-a-day backup run.
+name: Agent heartbeat
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: agent-heartbeat
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run one tick on the live site
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://glowleaf-outreach-azure.vercel.app' }}
+        run: |
+          for attempt in 1 2 3; do
+            if out=$(curl -fsS --max-time 75 "$SITE_URL/api/tick"); then
+              echo "$out"
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 15s"
+            sleep 15
+          done
+          exit 1

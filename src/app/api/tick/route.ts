@@ -4,7 +4,7 @@ import { tick } from "@/lib/runner";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
-// Heartbeat: an external cron (e.g. cron-job.org every minute) calls this to read
+// Heartbeat: GitHub Actions (.github/workflows/tick.yml, every 5 min) and a daily Vercel cron call this to read
 // replies, send reminders, mark no-responses and send summaries.
 async function run() {
   return safe(async () => Response.json(await tick({ force: true })));

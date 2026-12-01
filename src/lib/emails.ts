@@ -120,7 +120,7 @@ export function escalationHoldEmail(inv: Invitation, requests: string[], v: Voic
   return creatorEmail(
     inv,
     v,
-    `Thanks for your reply! You've asked about ${requests.map((r) => r.toLowerCase()).join(" and ")}, which our brand manager looks at personally, so we've passed your message along.`,
+    `Thanks for your reply! It mentions ${requests.map((r) => r.toLowerCase()).join(" and ")}, which our brand manager looks at personally, so we've passed your message along.`,
     "",
     `They'll get back to you directly.`,
   );

@@ -186,3 +186,61 @@ describe("fast timers", () => {
     expect(timingFor("standard", true)).toEqual(timingFor("standard"));
   });
 });
+
+describe("changes to the brief go to a person, never get auto-agreed", () => {
+  const brief = "3 reels 4 stories";
+  const ctx = { creatorName: "Parth", deliverables: brief, campaign: "BluGreenBum", product: "", deadline: "2026-12-15", currentOffer: 20000, stage: "COUNTER" as const };
+  const read = (t: string, c = ctx) => classifyWithRules(t, c);
+
+  it("escalates the real reply that was wrongly confirmed: same max fee, fewer deliverables", () => {
+    const reply = "Hey,\n\nfor ₹20,000 we can do 2 reels 2 stories.\nIf that works out for you guys we can go ahead.\n\nPlease do lmk whatever works best.\nThank you";
+    const r = read(reply);
+    expect(r.extraRequests).toContain("Changes to the deliverables");
+
+    // Through the engine: escalated, nothing confirmed, creator told to wait, manager told.
+    const c = campaign();
+    const inv = c.invitations[0];
+    inv.deliverables = brief;
+    const out = applyReply(c, inv, reply, r);
+    expect(inv.status).toBe("ESCALATED");
+    expect(inv.agreedFee).toBeNull();
+    expect(out.map((o) => o.kind).sort()).toEqual(["escalation", "escalation_hold"]);
+    expect(out.find((o) => o.kind === "escalation")!.draft.subject).toBe(`ESCALATION [${inv.inviteId}]`);
+    expect(out.find((o) => o.kind === "escalation_hold")!.draft.body).toMatch(/brand manager/);
+  });
+
+  it.each([
+    "I can only do 1 reel for 15k",
+    "Instead of the stories I'd do 2 static posts, 15000",
+    "15k but I'll skip the stories",
+    "Happy at 12k for 3 reels, 4 stories and 1 YouTube short",
+    "12k works, but can we extend the deadline by a week?",
+    "15000 is fine but I need a few more days to post",
+    "Okay 14k, with 50% upfront please",
+  ])("escalates: %s", (t) => {
+    expect(read(t).extraRequests.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["My fee for 3 reels, 4 stories is ₹40,000.", "propose_fee", 40000],
+    ["Yes, 3 reels and 4 stories works!", "accept", null],
+    ["Sorry for the delay in replying! 15k works for me", "propose_fee", 15000],
+    ["Thanks in advance, my rate is 18k", "propose_fee", 18000],
+  ])("does not escalate a plain answer: %s", (t, intent, fee) => {
+    const r = read(t);
+    expect(r.extraRequests).toEqual([]);
+    expect(r.intent).toBe(intent);
+    expect(r.fee).toBe(fee);
+  });
+
+  it("asks a person when several fees appear and none is clearly the ask", () => {
+    const r = read("It's 25k for reels and 18k for stories");
+    expect(r.extraRequests).toContain("Several different fees in one message");
+  });
+
+  it("still picks the clear ask out of several numbers", () => {
+    expect(read("I usually charge 25k but for you I can do 18k").fee).toBe(18000);
+    expect(read("I usually charge 25k but for you I can do 18k").extraRequests).toEqual([]);
+    expect(read("Your offer of 20k is a bit low, I need 24k", { ...ctx, currentOffer: 20000 }).fee).toBe(24000);
+  });
+});

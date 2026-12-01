@@ -56,10 +56,19 @@ const FEE_ASK =
 
 const HEDGE = /\b(not sure|maybe|perhaps|let me (think|check|get back)|might|depends|unsure|thinking about|need to check|will (let you know|revert|get back)|possibly)\b/i;
 
-/** Labels amounts the creator is asking for, ignoring numbers that are clearly about others' offers. */
-function askedFee(text: string): number | null {
+// Clauses that carry the creator's actual ask, strongest first.
+const ASK_STRONG = /\b(can do|could do|for you|willing|would do|do it for|settle|okay with|ok with|accept|go ahead|works for me|final|best i can|lowest)\b/i;
+const ASK_WEAK = /\b(need|want|charge|ask(ing)? for|quote|my (usual |standard )?(rate|fee|price))\b/i;
+
+/**
+ * Finds the fee the creator is asking for, ignoring numbers that are clearly about other
+ * brands' offers and repeats of our own offer. When several different amounts remain and no
+ * single one is clearly the ask, returns them as `ambiguous` so a person decides instead of
+ * the agent guessing.
+ */
+function askedFee(text: string, currentOffer: number): { fee: number | null; ambiguous: number[] | null } {
   const sentences = text.split(/(?<=[.!?\n])/);
-  const candidates: number[] = [];
+  let candidates: number[] = [];
   for (const s of sentences) {
     const amounts = extractAmounts(s);
     if (!amounts.length) continue;
@@ -68,25 +77,101 @@ function askedFee(text: string): number | null {
       continue;
     candidates.push(...amounts);
   }
-  if (candidates.length) return candidates[0];
-  const all = extractAmounts(text);
-  return all.length ? all[0] : null;
+  if (!candidates.length) {
+    const all = extractAmounts(text);
+    return { fee: all.length ? all[0] : null, ambiguous: null };
+  }
+  // "Your 10k offer is low, I need 15k": the creator quoting our offer isn't their ask.
+  const notOurs = candidates.filter((n) => n !== currentOffer);
+  if (notOurs.length) candidates = notOurs;
+  const distinct = [...new Set(candidates)];
+  if (distinct.length === 1) return { fee: distinct[0], ambiguous: null };
+
+  const clauses = text.split(/(?<=[.!?\n;])|\bbut\b|\bhowever\b|\bthough\b/i).filter(Boolean);
+  for (const tier of [ASK_STRONG, ASK_WEAK]) {
+    const picked = [...new Set(clauses.filter((c) => tier.test(c)).flatMap((c) => extractAmounts(c)).filter((n) => distinct.includes(n)))];
+    if (picked.length === 1) return { fee: picked[0], ambiguous: null };
+    if (picked.length > 1) break;
+  }
+  return { fee: distinct[0], ambiguous: distinct };
+}
+
+// ---------- Changes to the brief: deliverables, deadline, payment terms ----------
+
+const NUMBER_WORDS: Record<string, number> = { one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const FORMAT_RE =
+  /\b(\d{1,2}|one|single|two|three|four|five|six|seven|eight|nine|ten)\s*(?:x\s*)?(?:(?:instagram|insta|ig|youtube|yt|feed|static|tiktok|in-feed)\s+)?(reels?|stor(?:y|ies)|posts?|videos?|shorts?|carousels?|tiktoks?|live sessions?|lives?|blogs?|tweets?)\b/gi;
+
+function formatKey(word: string): string {
+  const w = word.toLowerCase();
+  if (w.startsWith("reel")) return "reel";
+  if (w.startsWith("stor")) return "story";
+  if (w.startsWith("post")) return "post";
+  if (w.startsWith("video")) return "video";
+  if (w.startsWith("short")) return "short";
+  if (w.startsWith("carousel")) return "carousel";
+  if (w.startsWith("tiktok")) return "tiktok";
+  if (w.startsWith("live")) return "live";
+  if (w.startsWith("blog")) return "blog";
+  return "tweet";
+}
+
+/** "3 reels 4 stories" -> { reel: 3, story: 4 }. Only counted formats; "a reel" is too loose to count. */
+export function deliverableCounts(text: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of text.matchAll(FORMAT_RE)) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMBER_WORDS[m[1].toLowerCase()];
+    const k = formatKey(m[2]);
+    out[k] = (out[k] ?? 0) + n;
+  }
+  return out;
+}
+
+const DELIVERABLE_WORDS =
+  /\b(instead of (the )?(\d+ )?(reels?|stor(y|ies)|posts?|videos?)|only (do|post|make|create|deliver)\b|just (do|post|make) (one|a|1|the)\b|(fewer|less|reduce|cut down|drop|skip|remove|without) (the )?(\d+ )?(reels?|stor(y|ies)|posts?|videos?|content|deliverables)|swap (the )?(reels?|stor(y|ies)|posts?|videos?)|replace (the )?(reels?|stor(y|ies)|posts?|videos?)|change (the )?deliverables|different deliverables)/i;
+
+const DEADLINE_CHANGE =
+  /\b(extend|extension|push (it |the deadline |the date |posting )?(back|out|later)|postpone|delay (the|it|posting|the post)|later date|new deadline|reschedul\w*|after the deadline|can'?t (make|meet|hit) (it by|the deadline|the date)|miss the deadline|(need|want|require) (a bit |some |a few |a couple of )?(more )?(time|days|weeks)\b(?! to think)|deadline (is|seems) (too )?(tight|soon|early))/i;
+
+const PAYMENT_TERMS =
+  /\b(upfront|up-front|advance payment|payment in advance|\d{1,3} ?% (advance|upfront|before|now|on signing)|half (now|upfront|before)|paid before (posting|i post)|net ?\d{2}\b|payment terms|commission|affiliate|barter|travel (costs?|expenses)|accommodation)\b/i;
+
+/** The creator is changing the brief rather than just the fee: a person has to agree to that. */
+export function detectBriefChanges(text: string, deliverables: string): string[] {
+  const out: string[] = [];
+  const asked = deliverableCounts(text);
+  const brief = deliverableCounts(deliverables);
+  const countsDiffer = Object.entries(asked).some(([k, n]) => brief[k] !== n);
+  if (countsDiffer || DELIVERABLE_WORDS.test(text)) out.push("Changes to the deliverables");
+  if (DEADLINE_CHANGE.test(text)) out.push("Changes to the posting deadline");
+  if (PAYMENT_TERMS.test(text)) out.push("Payment terms beyond the fee");
+  return out;
 }
 
 export function detectExtras(text: string, deliverables: string): string[] {
-  return EXTRA_PATTERNS.filter((p) => p.re.test(text) && !p.coveredBy.test(deliverables)).map((p) => p.label);
+  return [...EXTRA_PATTERNS.filter((p) => p.re.test(text) && !p.coveredBy.test(deliverables)).map((p) => p.label), ...detectBriefChanges(text, deliverables)];
 }
 
 export function classifyWithRules(raw: string, ctx: ReplyContext): Classification {
   const text = stripQuoted(raw);
   const base = { extraRequests: detectExtras(text, ctx.deliverables), source: "rules" as const };
   if (UNSUBSCRIBE.test(text)) return { ...base, intent: "unsubscribe", fee: null, summary: "Asked not to be emailed again." };
-  const fee = askedFee(text);
+  const { fee, ambiguous } = askedFee(text, ctx.currentOffer);
   // A question that names an amount is still a fee proposal when it asks for that amount
   // ("Could you do 18k?", "How about 15k?"). One that only checks a number stays unclear.
   const isQuestion = /\?\s*$/.test(text.trim());
-  if (fee !== null && !HEDGE.test(text) && (!isQuestion || FEE_ASK.test(text)))
+  if (fee !== null && !HEDGE.test(text) && (!isQuestion || FEE_ASK.test(text))) {
+    // Several fees and no clear ask: don't guess with money. A person reads it.
+    if (ambiguous)
+      return {
+        ...base,
+        extraRequests: [...base.extraRequests, "Several different fees in one message"],
+        intent: "propose_fee",
+        fee,
+        summary: `Mentions several fees (${ambiguous.join(", ")}); a person should confirm which one.`,
+      };
     return { ...base, intent: "propose_fee", fee, summary: `Named a fee of ${fee}.` };
+  }
   if (DECLINE.test(text)) return { ...base, intent: "decline", fee: null, summary: "Declined." };
   if (ACCEPT.test(text) && !HEDGE.test(text) && !/\?\s*$/.test(text.trim()))
     return { ...base, intent: "accept", fee: null, summary: "Accepted the offer." };
@@ -187,6 +272,6 @@ export async function classifyReply(raw: string, ctx: ReplyContext): Promise<Cla
     ai = { ...ai, intent: "unsubscribe", fee: null, note: "Opt-out wording detected; treated as do-not-contact." };
   }
   const extras = new Set(ai.extraRequests);
-  for (const r of rules.extraRequests) if (![...extras].some((e) => e.toLowerCase().includes(r.split(" ")[0].toLowerCase()))) extras.add(r);
+  for (const r of detectExtras(text, ctx.deliverables)) if (![...extras].some((e) => e.toLowerCase().includes(r.split(" ")[0].toLowerCase()))) extras.add(r);
   return { ...ai, extraRequests: [...extras] };
 }

@@ -7,10 +7,10 @@ export const metadata = { title: "Glowleaf · Brand identity" };
 
 export default function BrandPage() {
   return (
-    <main className="page">
+    <main className="page brand-page">
       <section className="brand-hero">
         <div className="lockup">
-          <LogoMark size={64} />
+          <LogoMark size={44} />
           <span>glowleaf</span>
         </div>
         <h1>
@@ -26,18 +26,18 @@ export default function BrandPage() {
       <div className="cols c360">
         <section className="glass" style={{ gap: 10 }}>
           <h2 className="h2">Who we&apos;re for</h2>
-          <p style={{ fontSize: 16, lineHeight: 1.6 }}>{IDENTITY.audience}</p>
-          <p className="muted" style={{ fontSize: 15, lineHeight: 1.55 }}>
+          <p style={{ fontSize: 15, lineHeight: 1.55 }}>{IDENTITY.audience}</p>
+          <p className="muted" style={{ fontSize: 14, lineHeight: 1.55 }}>
             {IDENTITY.why}
           </p>
         </section>
         <section className="glass logo-row">
           <div className="logo-tile">
-            <LogoMark size={80} label="Glowleaf logo" />
+            <LogoMark size={60} label="Glowleaf logo" />
           </div>
           <div style={{ flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 8 }}>
             <h2 className="h2">The logo</h2>
-            <p style={{ fontSize: 15, lineHeight: 1.55 }}>
+            <p style={{ fontSize: 14, lineHeight: 1.55 }}>
               A leaf on the glow, with one peach sparkle. Always beside the lowercase <strong>glowleaf</strong> wordmark. Keep clear space of one leaf around it; never recolour,
               stretch or add effects.
             </p>
@@ -91,7 +91,7 @@ export default function BrandPage() {
             );
           })}
         </div>
-        <h3 className="h2" style={{ fontSize: 22, marginTop: 8 }}>
+        <h3 className="h2" style={{ fontSize: 18, marginTop: 6 }}>
           Status colours
         </h3>
         <div className="status-row">
@@ -112,15 +112,15 @@ export default function BrandPage() {
           <h2 className="h2 lg">Type</h2>
           <div>
             <div className="spec-label">{TYPE.display.family} · headlines, numbers</div>
-            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "clamp(36px,5vw,52px)", letterSpacing: "-.04em", lineHeight: 1 }}>Glow, unfiltered. 14,000</div>
+            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: "clamp(26px,3.4vw,36px)", letterSpacing: "-.04em", lineHeight: 1 }}>Glow, unfiltered. 14,000</div>
           </div>
           <div>
             <div className="spec-label">{TYPE.body.family} · everything else</div>
-            <div style={{ fontSize: 17, lineHeight: 1.5 }}>Niacinamide, not nonsense. We tell you what&apos;s in it and what it does.</div>
+            <div style={{ fontSize: 15, lineHeight: 1.5 }}>Niacinamide, not nonsense. We tell you what&apos;s in it and what it does.</div>
           </div>
           <div>
             <div className="spec-label">DM Mono · IDs, subjects, summary</div>
-            <div className="mono" style={{ fontSize: 15 }}>
+            <div className="mono" style={{ fontSize: 14 }}>
               [INV-001] · ESCALATION [INV-004]
             </div>
           </div>
@@ -133,7 +133,7 @@ export default function BrandPage() {
               <s>{s.no}</s>
             </div>
           ))}
-          <p style={{ fontSize: 14 }}>
+          <p style={{ fontSize: 13 }}>
             Every creator email is checked against the <Link href="/voice">voice guide</Link> before it&apos;s sent.
           </p>
         </section>

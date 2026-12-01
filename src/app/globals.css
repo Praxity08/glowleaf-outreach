@@ -1474,6 +1474,33 @@ input.mono-in { font-family: var(--mono); font-size: 14px; }
   text-align: center;
 }
 
+/* Brand page runs about a quarter smaller than the working screens: it's a reference sheet. */
+.brand-page { max-width: 1040px; gap: 18px; }
+.brand-page .glass,
+.brand-page .sound { padding: clamp(18px, 2.4vw, 24px); gap: 10px; }
+.brand-page .h2 { font-size: 21px; }
+.brand-page .h2.lg { font-size: 23px; }
+.brand-page .brand-hero { padding: clamp(22px, 4vw, 44px); gap: 14px; }
+.brand-page .brand-hero .lockup { gap: 10px; }
+.brand-page .brand-hero .lockup span { font-size: 28px; }
+.brand-page .brand-hero h1 { font-size: clamp(40px, 6.5vw, 76px); }
+.brand-page .brand-hero p { font-size: 15px; max-width: 480px; }
+.brand-page .brand-hero .note { font-size: 12px; }
+.brand-page .logo-row { gap: 16px; }
+.brand-page .logo-tile { width: 88px; height: 88px; }
+.brand-page .persona-grid { gap: 12px; }
+.brand-page .persona { padding: 16px; gap: 8px; font-size: 13px; }
+.brand-page .persona .big { font-size: 19px; }
+.brand-page .persona .big span { font-size: 14px; }
+.brand-page .swatch-grid { gap: 10px; }
+.brand-page .swatch .chipc { height: 60px; padding: 10px; font-size: 20px; }
+.brand-page .swatch .meta { padding: 10px 12px; font-size: 12px; }
+.brand-page .swatch .meta b { font-size: 14px; }
+.brand-page .status-row > div { padding: 10px 12px; }
+.brand-page .status-row .k { font-size: 12px; }
+.brand-page .status-row .h { font-size: 11px; }
+.brand-page .sound > div { padding: 10px 12px; font-size: 14px; }
+
 /* Brand grids: whole rows only, so no card is left on its own. */
 @media (max-width: 980px) {
   .persona-grid, .swatch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

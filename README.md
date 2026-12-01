@@ -11,7 +11,7 @@ An email agent for Glowleaf Skincare. The brand manager uploads a campaign roste
 | Creator asks for more, up to their **max fee** | Agrees and confirms at the asked fee |
 | Creator asks for more than max | Counters **once** at max (final), whatever they say about audience or other offers |
 | Still above max after the counter | Polite no → `DECLINED` |
-| Asks for exclusivity / ad usage rights not in the brief | Neither agrees nor refuses; tells the creator the manager will reply; emails the manager `ESCALATION [INV-xxx]` → `ESCALATED` |
+| Asks for anything the brief doesn't cover: exclusivity, ad usage rights, different deliverables, a new deadline, payment terms, other platforms, a call, or several fees at once | Neither agrees nor refuses; tells the creator the manager will reply; emails the manager `ESCALATION [INV-xxx]` → `ESCALATED` |
 | Reply is unclear | Asks once for clarification; still unclear → `DECLINED` |
 | No reply | One reminder (after 30 min); still nothing 40 min later → `NO_RESPONSE`; hard stop at 110 min |
 | "Stop emailing me" | Never emailed again, in this or any later campaign → `DECLINED` |
@@ -53,6 +53,7 @@ Header spelling, sheet names, and fee formats (`₹10,000`, `10k`) are matched f
 - **Skip wait ⏩:** jumps to the next timer (reminder / no-response) instead of waiting.
 - **Fast timers for testing:** a checkbox at upload. Simulations use 30-second timers; campaigns that send real email use 3-minute timers (done in about 12 minutes) so a person has time to reply.
 - **Try a broken file:** a link on the upload card that loads a roster with three mistakes, to show the rejection path (nothing is sent to creators).
+- **How it works** (`/how-it-works`): the whole flow end to end, the fee rules, when a person takes over, real example replies, the exact output formats, the safety nets, the tools, and how the build meets each grading criterion.
 - **Conversations** (`/conversations`): every email sent to each creator and every reply received, grouped by campaign, with search and status filters. Each creator reply shows how it was read (e.g. `propose_fee (25000)`).
 
 ## Running locally

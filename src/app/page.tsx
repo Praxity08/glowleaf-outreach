@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   emptyManualForm,
   ManualEntry,
@@ -68,6 +69,125 @@ function outcome(c: ListItem) {
         `${c.counts[s]} ${s === "AWAITING_REPLY" ? "waiting" : s === "NO_RESPONSE" ? "no response" : s.toLowerCase()}`,
     );
   return parts.join(" · ") || `${c.invitationCount} invitations`;
+}
+
+const RUN_PAGE = 8;
+
+function RunGroup({
+  title,
+  note,
+  empty,
+  runs,
+  defaultOpen = false,
+}: {
+  title: string;
+  note: string;
+  empty: string;
+  runs: ListItem[];
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [shown, setShown] = useState(RUN_PAGE);
+  const ref = useRef<HTMLDetailsElement>(null);
+  const anim = useRef<Animation | null>(null);
+  const live = runs.filter((c) => c.status === "ACTIVE").length;
+
+  // <details> snaps open and shut on its own, so animate the height by hand:
+  // open it, then grow from the header's height; or shrink, then close it.
+  function toggle(e: React.MouseEvent) {
+    const d = ref.current;
+    const head = d?.querySelector("summary");
+    if (!d || !head || typeof d.animate !== "function") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    e.preventDefault();
+    const closing = d.open && d.dataset.closing === undefined;
+    const from = d.getBoundingClientRect().height;
+    anim.current?.cancel();
+    const shut = head.offsetHeight + (d.offsetHeight - d.clientHeight);
+    let to: number;
+    if (closing) {
+      d.dataset.closing = "";
+      to = shut;
+    } else {
+      delete d.dataset.closing;
+      flushSync(() => setOpen(true));
+      to = d.getBoundingClientRect().height;
+    }
+    const body = d.querySelector<HTMLElement>(".rg-body, .rg-empty");
+    const duration = Math.min(520, 240 + Math.abs(to - from) * 0.25);
+    const a = d.animate(
+      { height: [`${from}px`, `${to}px`] },
+      { duration, easing: "cubic-bezier(.22,1,.36,1)" },
+    );
+    body?.animate(
+      { opacity: closing ? [1, 0] : [0, 1] },
+      { duration: duration * 0.8, easing: "ease", fill: "backwards" },
+    );
+    d.style.overflow = "hidden";
+    anim.current = a;
+    a.onfinish = () => {
+      d.style.overflow = "";
+      anim.current = null;
+      if (closing) {
+        delete d.dataset.closing;
+        setOpen(false);
+      }
+    };
+  }
+
+  return (
+    <details
+      ref={ref}
+      className="run-group"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary onClick={toggle}>
+        <span className="rg-title">{title}</span>
+        <span className="rg-count">{runs.length}</span>
+        {live > 0 && <span className="rg-live">{live} running</span>}
+        <span className="rg-note">{note}</span>
+      </summary>
+      {runs.length === 0 ? (
+        <p className="rg-empty">{empty}</p>
+      ) : (
+        <div className="rg-body">
+          {runs.slice(0, shown).map((c, i) => (
+            <Link
+              key={c.id}
+              href={`/campaigns/${c.id}`}
+              className="run-row"
+              style={delay(i)}
+            >
+              <div className="run-main">
+                <div className="run-name">
+                  {c.title}
+                </div>
+                <div className="run-meta">
+                  {c.fileName} · {shortDate(c.createdAt)}
+                </div>
+              </div>
+              <div className="run-outcome">{outcome(c)}</div>
+              <span className={`pill md ${c.status}`}>
+                {STATUS_LABEL[c.status]}
+              </span>
+            </Link>
+          ))}
+          {runs.length > shown && (
+            <button
+              type="button"
+              className="btn ghost small rg-more"
+              onClick={() => setShown((n) => n + RUN_PAGE * 2)}
+            >
+              {runs.length - shown <= RUN_PAGE * 2
+                ? `Show the last ${runs.length - shown}`
+                : `Show ${RUN_PAGE * 2} more of ${runs.length - shown}`}
+            </button>
+          )}
+        </div>
+      )}
+    </details>
+  );
 }
 
 export default function Home() {
@@ -479,29 +599,21 @@ export default function Home() {
             </div>
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {list.map((c, i) => (
-              <Link
-                key={c.id}
-                href={`/campaigns/${c.id}`}
-                className="run-row"
-                style={delay(i)}
-              >
-                <div className="run-main">
-                  <div className="run-name">
-                    {c.title}
-                    {c.scripted && <span className="tag sim">simulation</span>}
-                  </div>
-                  <div className="run-meta">
-                    {c.fileName} · {shortDate(c.createdAt)}
-                  </div>
-                </div>
-                <div className="run-outcome">{outcome(c)}</div>
-                <span className={`pill md ${c.status}`}>
-                  {STATUS_LABEL[c.status]}
-                </span>
-              </Link>
-            ))}
+          <div className="run-groups">
+            <RunGroup
+              title="Actual runs"
+              note="Rosters sent to creators by email"
+              empty="No actual runs yet. Upload a roster without a Replies sheet to start one."
+              runs={list.filter((c) => !c.scripted)}
+              defaultOpen
+            />
+            <RunGroup
+              title="Sample runs"
+              note="Simulations from a Replies sheet. No email is sent"
+              empty="No sample runs yet. Download the sample with replies above to try one."
+              runs={list.filter((c) => c.scripted)}
+              defaultOpen={!list.some((c) => !c.scripted)}
+            />
           </div>
         )}
       </section>

@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/conversations", label: "Conversations", match: (p: string) => p.startsWith("/conversations") },
   { href: "/voice", label: "Voice guide", match: (p: string) => p.startsWith("/voice") },
   { href: "/brand", label: "Brand", match: (p: string) => p.startsWith("/brand") },
+  { href: "/how-it-works", label: "How it works", match: (p: string) => p.startsWith("/how-it-works") },
 ];
 
 /** A small "Navigation" pill that grows into the full nav bar on hover, focus or tap. */

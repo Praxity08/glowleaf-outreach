@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return safe(async () => {
     after(() => tick().catch((e) => console.error("tick failed", e)));
-    return Response.json({ campaigns: await getStore().listCampaigns(25), system: systemStatus() });
+    return Response.json({ campaigns: await getStore().listCampaigns(60), system: systemStatus() });
   });
 }
 

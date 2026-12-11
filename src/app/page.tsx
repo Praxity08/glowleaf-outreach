@@ -10,15 +10,14 @@ import {
   type ManualForm,
   manualReady,
 } from "@/components/ManualEntry";
+import { FixDialog, OptOutDialog, type OptOutPerson } from "@/components/Dialogs";
 import { useToast } from "@/components/Toast";
+import { whereOf, WHY_HELD, WHY_HELD_FORM } from "@/lib/issues";
+import type { CellFix, Issue } from "@/lib/types";
 import { delay, shortDate, STATUS_LABEL } from "@/lib/ui";
 
-type Issue = {
-  level: "error" | "warning";
-  sheet?: string;
-  row?: number;
-  message: string;
-};
+/** Where a fix from the pop-up goes in the typed-in form. */
+const FORM_FIELD: Record<string, "email" | "standardFee" | "maxFee"> = { email: "email", standard_fee: "standardFee", max_fee: "maxFee" };
 type ListItem = {
   id: string;
   title: string;
@@ -201,6 +200,11 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rejection, setRejection] = useState<Rejection | null>(null);
+  const [fixOpen, setFixOpen] = useState(false);
+  // Corrections typed into the pop-up for the current file; sent again with every retry of that file.
+  const [fixes, setFixes] = useState<CellFix[]>([]);
+  const [optOut, setOptOut] = useState<{ people: OptOutPerson[]; fixes: CellFix[]; form: ManualForm } | null>(null);
+  const reupload = useRef(false);
   const [list, setList] = useState<ListItem[] | null>(null);
   const [listError, setListError] = useState(false);
   const [toast, flash] = useToast();
@@ -226,7 +230,13 @@ export default function Home() {
   function pick(f: File | undefined | null) {
     setError(null);
     setRejection(null);
+    setFixes([]);
     if (f) setFile(f);
+    // Chosen from "Upload a corrected file" in the pop-up: check it straight away.
+    if (f && reupload.current) {
+      reupload.current = false;
+      void submit({ file: f, fixes: [] });
+    }
   }
 
   async function tryBroken() {
@@ -242,40 +252,61 @@ export default function Home() {
     }
   }
 
-  async function submit() {
-    if (busy || (mode === "file" ? !file : !manualReady(manual))) return;
+  /**
+   * Checks and starts the campaign. Anyone on the do-not-contact list is asked about first
+   * (409 → pop-up); contactAnyway carries the manager's answer on the second call.
+   */
+  async function submit(over: { file?: File; fixes?: CellFix[]; form?: ManualForm; contactAnyway?: string[] } = {}) {
+    const f = over.file ?? file;
+    const form = over.form ?? manual;
+    const fx = over.fixes ?? fixes;
+    if (busy || (mode === "file" ? !f : !manualReady(form))) return;
     setBusy(true);
     setError(null);
     setRejection(null);
     try {
       let res: Response;
+      const ask = over.contactAnyway === undefined;
       if (mode === "file") {
         const fd = new FormData();
-        fd.append("file", file!);
+        fd.append("file", f!);
         fd.append("speed", fast ? "fast" : "standard");
+        if (fx.length) fd.append("fixes", JSON.stringify(fx));
+        if (ask) fd.append("optOutCheck", "ask");
+        else fd.append("contactAnyway", JSON.stringify(over.contactAnyway));
         res = await fetch("/api/campaigns", { method: "POST", body: fd });
       } else {
         res = await fetch("/api/campaigns/manual", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            ...manual,
+            ...form,
             speed: fast ? "fast" : "standard",
+            ...(ask ? { optOutCheck: "ask" } : { contactAnyway: over.contactAnyway }),
           }),
         });
       }
       const json = await res.json().catch(() => ({}));
       if (res.status === 201 && json.campaignId) {
+        setFixOpen(false);
+        setOptOut(null);
         router.push(`/campaigns/${json.campaignId}`);
         return;
       }
+      if (res.status === 409 && json.needsDecision) {
+        setFixOpen(false);
+        setOptOut({ people: json.optedOut ?? [], fixes: fx, form });
+        return;
+      }
       if (res.status === 422 && json.issues) {
+        setOptOut(null);
         setRejection({
           issues: json.issues,
           managerNotified: json.managerNotified ?? [],
           campaignId: json.campaignId ?? null,
           manual: mode === "manual",
         });
+        setFixOpen(true);
         if (json.campaignId) load();
       } else {
         setError(
@@ -296,6 +327,26 @@ export default function Home() {
     setMode(m);
     setError(null);
     setRejection(null);
+    setFixes([]);
+  }
+
+  /** Answers typed into the fix pop-up: into the form (typed-in roster) or as cell fixes (file). */
+  function applyFixes(answers: CellFix[]) {
+    if (mode === "manual") {
+      const next: ManualForm = { ...manual, creators: manual.creators.map((c) => ({ ...c })) };
+      for (const a of answers) {
+        if (a.field === "manager_email") next.managerEmail = a.value;
+        else if (FORM_FIELD[a.field] && next.creators[a.row - 2]) next.creators[a.row - 2][FORM_FIELD[a.field]] = a.value;
+      }
+      setManual(next);
+      void submit({ form: next });
+      return;
+    }
+    const merged = new Map(fixes.map((x) => [`${x.sheet}|${x.row}|${x.field}`, x]));
+    for (const a of answers) merged.set(`${a.sheet}|${a.row}|${a.field}`, a);
+    const all = [...merged.values()];
+    setFixes(all);
+    void submit({ fixes: all });
   }
 
   const errors = rejection?.issues.filter((i) => i.level === "error") ?? [];
@@ -445,7 +496,7 @@ export default function Home() {
 
           <button
             className={`btn big ${busy ? "busy" : ""}`}
-            onClick={submit}
+            onClick={() => submit()}
             disabled={busy || (mode === "file" ? !file : !manualReady(manual))}
             data-testid={mode === "manual" ? "manual-submit" : undefined}
           >
@@ -489,11 +540,21 @@ export default function Home() {
                     ? "Please fix these first. Nothing was sent to anyone."
                     : "The file was rejected. Nothing was sent to creators."}
                 </div>
+                <p className="alert-why">{rejection.manual ? WHY_HELD_FORM : WHY_HELD}</p>
                 <ul>
                   {errors.map((e, i) => (
-                    <li key={i}>{e.message}</li>
+                    <li key={i}>
+                      <span className="issue-where">{whereOf(e)}</span>
+                      {e.message}
+                      {e.fix && <span className="issue-fix">How to fix: {e.fix}</span>}
+                    </li>
                   ))}
                 </ul>
+                <div>
+                  <button type="button" className="btn small" onClick={() => setFixOpen(true)} data-testid="open-fix">
+                    Fix it here
+                  </button>
+                </div>
                 {!rejection.manual && rejection.campaignId && (
                   <div className="alert-note">
                     {rejection.managerNotified.length
@@ -522,6 +583,32 @@ export default function Home() {
                 </div>
               )}
             </>
+          )}
+          {rejection && fixOpen && (
+            <FixDialog
+              key={JSON.stringify(rejection.issues)}
+              issues={rejection.issues}
+              manual={rejection.manual}
+              busy={busy}
+              onSubmit={applyFixes}
+              onReupload={() => {
+                setFixOpen(false);
+                reupload.current = true;
+                inputRef.current?.click();
+              }}
+              onClose={() => setFixOpen(false)}
+            />
+          )}
+          {optOut && (
+            <OptOutDialog
+              people={optOut.people}
+              busy={busy}
+              onConfirm={(emails) => submit({ fixes: optOut.fixes, form: optOut.form, contactAnyway: emails })}
+              onCancel={() => {
+                setOptOut(null);
+                flash("Nothing was sent. The campaign wasn't started.");
+              }}
+            />
           )}
         </section>
 

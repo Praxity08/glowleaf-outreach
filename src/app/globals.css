@@ -2076,3 +2076,87 @@ input.mono-in { font-family: var(--mono); font-size: 14px; }
 .run-group { transition: box-shadow 0.3s var(--ease), background 0.3s var(--ease); }
 .run-group[open]:not([data-closing]) { background: rgba(255, 255, 255, 0.62); box-shadow: 0 10px 30px -18px rgba(23, 33, 27, 0.35); }
 .run-group > summary { margin: 0 -16px; padding: 16px; }
+
+/* ---------- Pop-ups (fix the roster, opted-out creators) ---------- */
+.seg button[aria-checked="true"] { background: var(--ink); color: var(--cream); }
+.gl-dialog {
+  border: none;
+  padding: 0;
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(86vh, 900px);
+  border-radius: var(--r-card);
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(23, 33, 27, 0.28);
+  overflow: hidden;
+}
+.gl-dialog[open] { display: flex; animation: glDlgIn 0.32s var(--ease); }
+.gl-dialog::backdrop { background: rgba(23, 33, 27, 0.42); backdrop-filter: blur(4px); animation: glFade 0.25s ease; }
+.gl-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px 26px 22px;
+  overflow-y: auto;
+  width: 100%;
+}
+@keyframes glDlgIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes glFade { from { opacity: 0; } to { opacity: 1; } }
+.dlg-head { display: flex; gap: 14px; align-items: flex-start; }
+.dlg-head .alert-bang { margin-top: 4px; }
+.alert-bang.warn { background: var(--warn); }
+.dlg-head .h2 { margin: 0; }
+.dlg-why { margin: 8px 0 0; color: var(--moss); font-size: 14px; line-height: 1.5; }
+.dlg-note { margin: 0; font-size: 14px; color: var(--bad); font-weight: 600; }
+.fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fix-item {
+  background: #fff;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-block);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fix-where { font-family: var(--mono); font-size: 12px; color: var(--moss); text-transform: uppercase; letter-spacing: 0.04em; }
+.fix-msg { font-weight: 700; font-size: 15px; line-height: 1.4; }
+.fix-how { font-size: 14px; color: var(--moss); line-height: 1.45; }
+.fix-input { margin-top: 6px; font-size: 13px; }
+.fix-input select {
+  border-radius: 999px;
+  border: 1.5px solid var(--line-2);
+  padding: 10px 14px;
+  font-size: 14px;
+  background: #fff;
+  color: var(--ink);
+}
+.fix-tag {
+  align-self: flex-start;
+  margin-top: 4px;
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.optout-quote {
+  margin: 2px 0 4px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--line-2);
+  font-size: 14px;
+  color: var(--ink);
+  font-style: italic;
+  white-space: pre-wrap;
+}
+.optout-seg { margin-top: 4px; }
+.dlg-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; padding-top: 4px; }
+.issue-where { font-family: var(--mono); font-size: 12px; opacity: 0.75; margin-right: 6px; }
+.issue-fix { display: block; font-size: 14px; color: var(--moss); margin-top: 2px; }
+.alert-why { font-size: 14px; font-weight: 500; color: var(--ink); line-height: 1.5; margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .gl-dialog[open], .gl-dialog::backdrop { animation: none; }
+}

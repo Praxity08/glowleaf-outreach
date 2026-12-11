@@ -4,6 +4,7 @@ import { BRAND } from "./config";
 import { formatFeeINR, formatFeePlain } from "./money";
 import type { Invitation, Issue } from "./types";
 import { applySwaps, assemble, DEFAULT_VOICE, greetingFor, type EmailParts, type VoiceGuide } from "./voice";
+import { issuesAsText, WHY_HELD } from "./issues";
 
 export type Draft = { to: string[]; subject: string; body: string; parts?: EmailParts };
 
@@ -165,12 +166,16 @@ export function summaryEmail(managers: string[], invitations: Invitation[]): Dra
 
 export function fileErrorEmail(managers: string[], fileName: string, issues: Issue[]): Draft {
   const errors = issues.filter((i) => i.level === "error");
+  const warnings = issues.filter((i) => i.level === "warning");
   return {
     to: managers,
     subject: "Creator outreach: roster file rejected",
     body:
       `The roster "${fileName}" could not be processed, so no emails were sent to any creator.\n\n` +
-      `Please fix the following and upload it again:\n` +
-      errors.map((e) => `  • ${e.message}`).join("\n"),
+      `Why nothing was sent: ${WHY_HELD}\n\n` +
+      `What to fix (${errors.length} problem${errors.length === 1 ? "" : "s"}):\n\n` +
+      issuesAsText(errors) +
+      (warnings.length ? `\n\nAlso worth checking (these don't stop the campaign):\n\n${issuesAsText(warnings)}` : "") +
+      `\n\nYou can fix these in the app right after uploading, or correct the file and upload it again.`,
   };
 }

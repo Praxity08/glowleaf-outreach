@@ -9,6 +9,9 @@ export type CampaignListItem = Pick<Campaign, "id" | "title" | "fileName" | "sta
   invitationCount: number;
 };
 
+/** Someone who asked not to be emailed again. Keyed by their exact address (lower-cased). */
+export type OptOut = { email: string; at: number; campaign: string | null; inviteId: string | null; reply: string | null };
+
 export interface Store {
   kind: "postgres" | "file";
   getCampaign(id: string): Promise<Campaign | null>;
@@ -19,8 +22,11 @@ export interface Store {
   activeCampaigns(): Promise<Campaign[]>;
   isProcessed(messageId: string): Promise<boolean>;
   markProcessed(messageId: string): Promise<void>;
-  getOptOuts(): Promise<Set<string>>;
-  addOptOut(email: string): Promise<void>;
+  getOptOuts(): Promise<Map<string, OptOut>>;
+  /** Keeps the first request if the address is already on the list. */
+  addOptOut(o: OptOut): Promise<void>;
+  /** Removes every entry (used once, to rebuild the list from campaign history). */
+  clearOptOuts(): Promise<void>;
   getMeta(key: string): Promise<string | null>;
   setMeta(key: string, value: string): Promise<void>;
   tryLock(name: string, ttlMs: number): Promise<string | null>;
@@ -57,6 +63,9 @@ function pgStore(url: string): Store {
         status text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`;
       await sql`CREATE TABLE IF NOT EXISTS glowleaf_processed (message_id text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())`;
       await sql`CREATE TABLE IF NOT EXISTS glowleaf_optouts (email text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())`;
+      // v2: exact addresses plus where the request came from. The old table stripped "+tags".
+      await sql`CREATE TABLE IF NOT EXISTS glowleaf_dnc (email text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+        campaign text, invite_id text, reply text)`;
       await sql`CREATE TABLE IF NOT EXISTS glowleaf_meta (key text PRIMARY KEY, value text NOT NULL)`;
       await sql`CREATE TABLE IF NOT EXISTS glowleaf_locks (name text PRIMARY KEY, token text NOT NULL, until timestamptz NOT NULL)`;
     })().catch((e) => {
@@ -111,12 +120,29 @@ function pgStore(url: string): Store {
     },
     async getOptOuts() {
       await init();
-      const rows = await sql`SELECT email FROM glowleaf_optouts`;
-      return new Set(rows.map((r) => String(r.email)));
+      const rows = await sql`SELECT email, at, campaign, invite_id, reply FROM glowleaf_dnc`;
+      return new Map(
+        rows.map((r) => [
+          String(r.email),
+          {
+            email: String(r.email),
+            at: new Date(r.at as string).getTime(),
+            campaign: (r.campaign as string | null) ?? null,
+            inviteId: (r.invite_id as string | null) ?? null,
+            reply: (r.reply as string | null) ?? null,
+          },
+        ]),
+      );
     },
-    async addOptOut(email) {
+    async addOptOut(o) {
       await init();
-      await sql`INSERT INTO glowleaf_optouts (email) VALUES (${email.toLowerCase()}) ON CONFLICT DO NOTHING`;
+      await sql`INSERT INTO glowleaf_dnc (email, at, campaign, invite_id, reply)
+        VALUES (${o.email.trim().toLowerCase()}, ${new Date(o.at).toISOString()}, ${o.campaign}, ${o.inviteId}, ${o.reply})
+        ON CONFLICT (email) DO NOTHING`;
+    },
+    async clearOptOuts() {
+      await init();
+      await sql`DELETE FROM glowleaf_dnc`;
     },
     async getMeta(key) {
       await init();
@@ -149,6 +175,7 @@ type FileDb = {
   campaigns: Record<string, Campaign>;
   processed: Record<string, number>;
   optOuts: string[];
+  dnc?: OptOut[];
   meta: Record<string, string>;
   locks: Record<string, { token: string; until: number }>;
 };
@@ -215,10 +242,16 @@ function fileStore(): Store {
       tx((db) => {
         db.processed[id] = Date.now();
       }, true),
-    getOptOuts: () => tx((db) => new Set(db.optOuts)),
-    addOptOut: (email) =>
+    getOptOuts: () => tx((db) => new Map((db.dnc ?? []).map((o) => [o.email, { ...o }]))),
+    addOptOut: (o) =>
       tx((db) => {
-        if (!db.optOuts.includes(email.toLowerCase())) db.optOuts.push(email.toLowerCase());
+        db.dnc ??= [];
+        const email = o.email.trim().toLowerCase();
+        if (!db.dnc.some((x) => x.email === email)) db.dnc.push({ ...o, email });
+      }, true),
+    clearOptOuts: () =>
+      tx((db) => {
+        db.dnc = [];
       }, true),
     getMeta: (key) => tx((db) => db.meta[key] ?? null),
     setMeta: (key, value) =>

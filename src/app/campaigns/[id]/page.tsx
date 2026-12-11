@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MailCard } from "@/components/MailCard";
 import type { SystemStatus } from "@/components/Nav";
 import { useToast } from "@/components/Toast";
+import { whereOf, WHY_HELD } from "@/lib/issues";
 import type { Campaign, Invitation, LogEntry } from "@/lib/types";
 import { delay, duration, firstName, money, shortDate, sinceStart, STAT_ORDER, STATUS_LABEL } from "@/lib/ui";
 
@@ -212,16 +213,21 @@ export default function CampaignPage() {
               <span className="alert-bang">!</span>
               <h2>The file was rejected. Nothing was sent to creators.</h2>
             </div>
+            <p className="alert-why">{WHY_HELD}</p>
             <ul>
               {errors.map((e, i) => (
-                <li key={i}>{e.message}</li>
+                <li key={i}>
+                  <span className="issue-where">{whereOf(e)}</span>
+                  {e.message}
+                  {e.fix && <span className="issue-fix">How to fix: {e.fix}</span>}
+                </li>
               ))}
             </ul>
             <div className="alert-note">
               {c.managerEmails.length ? `We emailed the manager (${c.managerEmails.join(", ")}) with this list.` : "No valid manager email was in the file, so these problems are only shown here."}
             </div>
             <Link href="/" className="btn">
-              Fix the file and upload again
+              Upload the file again to fix these in the app
             </Link>
           </section>
           <section className="stack">

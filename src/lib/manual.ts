@@ -2,6 +2,7 @@
 // Excel. We turn that into the standard two-sheet roster and send it through the exact same
 // checker and pipeline as an upload, so both routes follow one set of rules.
 import * as XLSX from "xlsx";
+import type { Issue } from "./types";
 
 export type ManualCreator = { name?: unknown; email?: unknown; niche?: unknown; standardFee?: unknown; maxFee?: unknown };
 export type ManualInput = {
@@ -51,4 +52,33 @@ export function rosterFromForm(input: ManualInput): Buffer {
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(creatorRows), "Creators");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(inviteRows), "Invitations");
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}
+
+/**
+ * The checker speaks in sheets and rows; the form doesn't have either. Re-word problems for the
+ * form: "Creator 2" instead of "Creators sheet, row 3", and one line (not one per creator) for the
+ * details every creator shares, like the manager email.
+ */
+export function formIssues(issues: Issue[]): Issue[] {
+  const shared: [RegExp, (m: RegExpMatchArray) => string][] = [
+    [/has no manager email/, () => "No manager email was entered."],
+    [/has an invalid manager email: "(.*)"/, (m) => `The manager email "${m[1]}" isn't a valid address.`],
+    [/has no campaign name/, () => "No campaign name was entered."],
+    [/has no deliverables listed/, () => "No deliverables were entered."],
+    [/has no posting deadline/, () => "No posting deadline was entered."],
+    [/posting deadline in the past \((.*)\)/, (m) => `The posting deadline (${m[1]}) is in the past.`],
+  ];
+  const out: Issue[] = [];
+  const seen = new Set<string>();
+  for (const i of issues) {
+    const rule = /invit/i.test(i.sheet ?? "") ? shared.find(([re]) => re.test(i.message)) : undefined;
+    const message = rule ? rule[1](i.message.match(rule[0])!) : i.message;
+    const where = rule ? "Campaign details" : i.row ? `Creator ${i.row - 1}` : "The form";
+    const key = `${i.level}|${where}|${message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // Keep the cell reference so the fix pop-up can write the answer back into the form.
+    out.push({ level: i.level, message, fix: i.fix, where, sheet: i.sheet, row: i.row, field: i.field, value: i.value });
+  }
+  return out;
 }

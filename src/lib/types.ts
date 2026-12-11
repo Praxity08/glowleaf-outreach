@@ -33,7 +33,20 @@ export type Issue = {
   sheet?: string;
   row?: number;
   message: string;
+  /** What to do about it, in plain words. */
+  fix?: string;
+  /** Overrides the "Sheet, row N" location (e.g. "Creator 2" for typed-in rosters). */
+  where?: string;
+  /** Column that can be corrected in the app (creator_id, email, standard_fee, max_fee, invite_id, manager_email). */
+  field?: string;
+  /** Current value of that cell, if any. */
+  value?: string;
+  /** Allowed values for the cell (e.g. creator IDs on the Creators sheet). */
+  options?: string[];
 };
+
+/** A correction typed into the app for one cell of the uploaded roster. */
+export type CellFix = { sheet: string; row: number; field: string; value: string };
 
 export type ParsedRoster = {
   creators: Creator[];

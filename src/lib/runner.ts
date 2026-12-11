@@ -5,7 +5,7 @@ import * as E from "./emails";
 import { applyReply, applyTimers, buildInvitations, campaignNow, isOpen, log, maybeSummary, nextTimerAt, startCampaign, timingFor, voiceOf, type Outgoing } from "./engine";
 import { readInbox, sendEmail } from "./mailer";
 import { EMAIL_RE, parseRoster } from "./roster";
-import { getStore, LockBusyError, withLock } from "./store";
+import { getStore, LockBusyError, withLock, type OptOut } from "./store";
 import type { Campaign, Classification, EmailRecord, Invitation } from "./types";
 import { DEFAULT_VOICE, sanitizeVoice, type VoiceGuide } from "./voice";
 import { writeInVoice } from "./writer";
@@ -13,7 +13,11 @@ import { writeInVoice } from "./writer";
 const newId = () => Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
 const emailId = () => Math.random().toString(36).slice(2, 10);
 
-/** Lower-cases and drops "+tag" so replies from a base address still match. */
+/** Address key for the do-not-contact list: exact address, lower-cased. "+tags" are kept, since
+ *  name+a@ and name+b@ can be different people sharing one mailbox. */
+export const dncKey = (e: string) => e.trim().toLowerCase();
+
+/** Lower-cases and drops "+tag" so replies from a base address still match (inbox matching only). */
 export const normEmail = (e: string) => {
   const [local, domain] = e.trim().toLowerCase().split("@");
   return domain ? `${local.split("+")[0]}@${domain}` : e.trim().toLowerCase();
@@ -118,12 +122,72 @@ async function deliver(c: Campaign, outgoing: Outgoing[]) {
 
 // ---------------- Upload ----------------
 
-export type UploadResult =
+/** A creator in the new roster who earlier asked not to be emailed. */
+export type OptOutMatch = { inviteId: string; name: string; email: string; askedAt: number; campaign: string | null; reply: string | null };
+
+/**
+ * What to do with creators on the do-not-contact list:
+ * - "skip" (default, e.g. API callers): leave them out, as before.
+ * - "ask": if any are found, start nothing and return them so the manager can decide.
+ * - contactAnyway: the manager's decision; these addresses are emailed, everyone else on the list is skipped.
+ */
+export type OptOutChoice = { mode?: "skip" | "ask"; contactAnyway?: string[] };
+
+export type StartResult =
   | { ok: true; campaign: Campaign }
   | { ok: false; campaign: Campaign; issues: Campaign["issues"]; managerNotified: string[] };
+export type NeedsDecision = { ok: false; needsDecision: true; optedOut: OptOutMatch[]; issues: Campaign["issues"] };
+export type UploadResult = StartResult | NeedsDecision;
 
-export async function createFromUpload(fileName: string, data: Buffer, speed: "standard" | "fast"): Promise<UploadResult> {
+const MIGRATED = "dnc_v2";
+
+/**
+ * One-off: the first do-not-contact list stripped "+tags", so one opt-out from name+c09@ blocked
+ * every name+anything@. Rebuild the list from campaign history using exact addresses.
+ */
+export async function migrateOptOuts() {
+  const store = getStore();
+  if (await store.getMeta(MIGRATED)) return;
+  await store.clearOptOuts();
+  const all = (await store.recentCampaigns(5000)).sort((a, b) => a.createdAt - b.createdAt);
+  for (const c of all) {
+    for (const inv of c.invitations) {
+      if (!inv.optedOut || !/^Creator asked not to be emailed again/.test(inv.outcome)) continue;
+      const reply = [...c.emails].reverse().find((e) => e.direction === "in" && e.inviteId === inv.inviteId);
+      await store.addOptOut({
+        email: dncKey(inv.creatorEmail),
+        at: reply?.realAt ?? c.createdAt,
+        campaign: c.title,
+        inviteId: inv.inviteId,
+        reply: reply?.body?.slice(0, 300) ?? null,
+      });
+    }
+  }
+  await store.setMeta(MIGRATED, new Date().toISOString());
+}
+
+async function optOutList(): Promise<Map<string, OptOut>> {
+  await migrateOptOuts();
+  return getStore().getOptOuts();
+}
+
+export function createFromUpload(fileName: string, data: Buffer, speed: "standard" | "fast", choice?: OptOutChoice & { mode?: "skip" }): Promise<StartResult>;
+export function createFromUpload(fileName: string, data: Buffer, speed: "standard" | "fast", choice: OptOutChoice): Promise<UploadResult>;
+export async function createFromUpload(fileName: string, data: Buffer, speed: "standard" | "fast", choice: OptOutChoice = {}): Promise<UploadResult> {
   const parsed = parseRoster(data);
+  const optOuts = await optOutList();
+
+  // Ask the manager first if anyone on this roster asked not to be emailed.
+  if (choice.mode === "ask" && !parsed.issues.some((i) => i.level === "error")) {
+    const matches: OptOutMatch[] = [];
+    for (const i of parsed.invitations) {
+      const cr = parsed.creators.find((x) => x.id === i.creatorId);
+      const o = cr && optOuts.get(dncKey(cr.email));
+      if (cr && o) matches.push({ inviteId: i.inviteId, name: cr.name, email: cr.email, askedAt: o.at, campaign: o.campaign, reply: o.reply });
+    }
+    if (matches.length) return { ok: false, needsDecision: true, optedOut: matches, issues: parsed.issues };
+  }
+  const anyway = new Set((choice.contactAnyway ?? []).map(dncKey));
   const errors = parsed.issues.filter((i) => i.level === "error");
   const now = Date.now();
   const managers = [...new Set(parsed.invitations.map((i) => i.managerEmail.trim()).filter((e) => EMAIL_RE.test(e)))];
@@ -167,16 +231,20 @@ export async function createFromUpload(fileName: string, data: Buffer, speed: "s
     c.invitations = buildInvitations(parsed.creators, parsed.invitations, now);
     log(c, null, `Roster accepted: ${c.invitations.length} invitation(s) for ${parsed.creators.length} creator(s).${c.scripted ? " Replies sheet found: running as a simulation (no real emails)." : ""}`);
 
-    // Respect the do-not-contact list from earlier campaigns.
-    const optOuts = await getStore().getOptOuts();
+    // Respect the do-not-contact list from earlier campaigns, unless the manager chose to email someone anyway.
     for (const inv of c.invitations) {
-      if (optOuts.has(normEmail(inv.creatorEmail))) {
-        inv.optedOut = true;
-        inv.status = "DECLINED";
-        inv.closedAt = now;
-        inv.outcome = "Creator previously asked not to be emailed. Not contacted.";
-        log(c, inv.inviteId, `DECLINED: ${inv.outcome}`);
+      const o = optOuts.get(dncKey(inv.creatorEmail));
+      if (!o) continue;
+      const when = `${new Date(o.at).toISOString().slice(0, 10)}${o.campaign ? `, in "${o.campaign}"` : ""}`;
+      if (anyway.has(dncKey(inv.creatorEmail))) {
+        log(c, inv.inviteId, `Creator had asked not to be emailed (${when}). The manager chose to email them anyway.`);
+        continue;
       }
+      inv.optedOut = true;
+      inv.status = "DECLINED";
+      inv.closedAt = now;
+      inv.outcome = `Creator previously asked not to be emailed (${when}). Not contacted.`;
+      log(c, inv.inviteId, `DECLINED: ${inv.outcome}`);
     }
 
     await deliver(c, startCampaign(c).filter((o) => c.invitations.find((i) => i.inviteId === o.inviteId && isOpen(i))));
@@ -186,7 +254,9 @@ export async function createFromUpload(fileName: string, data: Buffer, speed: "s
       for (const r of parsed.scriptedReplies) {
         const inv = c.invitations.find((i) => i.inviteId === r.inviteId)!;
         await handleReply(c, inv, r.text, { source: "scripted", from: inv.creatorEmail });
-        c.clockOffsetMs += 60_000; // a minute between scripted replies keeps the timeline readable
+        // A minute between scripted replies keeps the timeline readable, but stay well inside the
+        // reminder window so fast timers don't cut off a no-reply creator before their reminder.
+        c.clockOffsetMs += Math.min(60_000, Math.floor(c.timing.reminderAfterMs / 10));
       }
       await runToCompletion(c);
       await save(c);
@@ -243,7 +313,10 @@ async function handleReply(c: Campaign, inv: Invitation, rawText: string, meta: 
   record.read = `${cls.intent}${cls.fee !== null ? ` (${cls.fee})` : ""}${cls.extraRequests.length ? ` + ${cls.extraRequests.join(", ").toLowerCase()}` : ""}`;
   const out = applyReply(c, inv, text, cls);
   await deliver(c, out);
-  if (cls.intent === "unsubscribe") await getStore().addOptOut(normEmail(inv.creatorEmail));
+  if (cls.intent === "unsubscribe") {
+    await migrateOptOuts();
+    await getStore().addOptOut({ email: dncKey(inv.creatorEmail), at: Date.now(), campaign: c.title, inviteId: inv.inviteId, reply: text.slice(0, 300) });
+  }
   await deliver(c, maybeSummary(c));
   return cls;
 }
